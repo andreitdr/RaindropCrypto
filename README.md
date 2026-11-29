@@ -14,7 +14,7 @@ It is one of three repositories checked out side by side:
 **[`docs/`](docs/README.md) is the reference wiki.** Start with
 [Architecture overview](docs/architecture-overview.md), [Roadmap](docs/roadmap.md) for what is and is
 not built, and [Wire contracts](docs/wire-contracts.md) for the formats all three projects must agree
-on. [`CLAUDE.md`](CLAUDE.md) is the condensed guide for coding agents.
+on.
 
 | Crate | Role |
 |---|---|
