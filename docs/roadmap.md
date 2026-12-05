@@ -32,7 +32,7 @@ until the client drives it and the server carries it:
 | Local store | SQLCipher (CommonCrypto on Apple targets, vendored OpenSSL elsewhere), holding keys, pins, OpenMLS state and the message cache | [Local store](local-store.md) |
 | Flutter bridge | `raindrop_crypto_ffi` over flutter_rust_bridge 2.13.0, flat bridge types with a `kind` enum (no `freezed`, no `build_runner`), `CryptoFailureKind` error mapping | [Flutter bridge](flutter-bridge.md) |
 | Tests | Unit tests plus multi-device integration scenarios: adds, external joins, removals, commit races, restarts, restore from backup, an impostor refused | [Testing & building](testing.md) |
-| CI | Build + test on every push to `main`, release libraries packaged on a version tag | [CI & releases](ci-and-releases.md) |
+| CI | Build + test on every push to `main` and `internal`, release libraries packaged on a release or beta tag | [CI & releases](ci-and-releases.md) |
 
 Everything above is in use end to end today, except device linking and the per-server key backup, which the root identity replaced and nothing calls any more: the client drives each channel's group through the
 server's delivery service, so encrypted text messages and encrypted calls reach users. See

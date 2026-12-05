@@ -6,7 +6,9 @@ name: Release
 
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+" # release, tagged on main
+      - "v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+" # beta pre-release, tagged on internal
 
 permissions:
   contents: read
@@ -79,7 +81,20 @@ jobs:
           else
             notes=(--generate-notes)
           fi
+          # A beta tag (vYY.M.P-beta.N) becomes a pre-release titled "YY.M.P Beta N" that is never
+          # marked as the latest release.
+          if [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-beta\.([0-9]+)$ ]]; then
+            title="${BASH_REMATCH[1]} Beta ${BASH_REMATCH[2]}"
+            kind=(--prerelease --latest=false)
+            { printf '> **Beta build for testers only. Not ready for production.**\n\n'
+              if [ -f notes.md ]; then cat notes.md; fi; } > beta-notes.md
+            [ -f notes.md ] && notes=(--notes-file beta-notes.md) || kind+=(--notes "Beta build for testers only. Not ready for production.")
+          else
+            title="$GITHUB_REF_NAME"
+            kind=()
+          fi
           gh release create "$GITHUB_REF_NAME" dist/* \
             --verify-tag \
-            --title "$GITHUB_REF_NAME" \
+            --title "$title" \
+            ${kind[@]+"${kind[@]}"} \
             "${notes[@]}"
