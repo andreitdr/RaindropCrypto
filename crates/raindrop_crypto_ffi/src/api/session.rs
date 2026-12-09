@@ -514,6 +514,17 @@ impl CryptoSession {
             .collect())
     }
 
+    /// Keeps `key` as `user_id`'s profile key. Call it only with a key from a message MLS proved they
+    /// sent. Returns whether it is new, so their profile is worth fetching again.
+    pub fn remember_profile_key(&self, user_id: String, key: Vec<u8>) -> Result<bool> {
+        Ok(self.session().remember_profile_key(&user_id, &key)?)
+    }
+
+    /// `user_id`'s profile key, once a message from them has carried one.
+    pub fn profile_key(&self, user_id: String) -> Result<Option<Vec<u8>>> {
+        Ok(self.session().store().profile_key(&user_id)?.map(|key| key.to_vec()))
+    }
+
     pub fn mark_verified(&self, user_id: String, identity_key: Vec<u8>) -> Result<()> {
         Ok(self.session().store().mark_verified(&user_id, &identity_key)?)
     }

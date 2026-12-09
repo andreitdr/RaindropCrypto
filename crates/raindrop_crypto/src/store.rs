@@ -173,6 +173,7 @@ impl Store {
              );",
         )?;
         search::create(&mut connection)?;
+        crate::profile::create(&connection)?;
         Ok(Self { connection })
     }
 

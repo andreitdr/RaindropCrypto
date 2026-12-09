@@ -130,6 +130,7 @@ A Cargo workspace of three crates under `crates/`:
 | `attachment.rs` | Files: the per-file key and the chunked `raindrop/attachment/v1` format (XChaCha20-Poly1305 STREAM), whose length formula the server relies on |
 | `backup.rs` | `RecoveryKey` (24 BIP-39 words), the Argon2id passphrase path, the sealed blob format |
 | `root.rs` | `RootSecret` and the per-server account derived from it, `RecoverySeed`, the sealed root and vault, the app PIN lock |
+| `profile.rs` | Member profiles: `RootSecret::profile_key`, `seal_profile` / `open_profile` (the `RDPF` blob), and the `Store` table of other members' profile keys |
 | `pairing.rs` | Pairing a new device: `Offer`, the pairing-code `commitment`, the sealed approval carrying the root |
 | `link.rs` | Device linking: `Offer`, the link-code `commitment`, the X25519 + HKDF + XChaCha20-Poly1305 approval |
 | `store.rs` | `Store`: the SQLCipher-encrypted local database (own keys, identity pins, decrypted message cache) |
@@ -161,7 +162,7 @@ Full reference: [`docs/architecture-overview.md`](docs/architecture-overview.md)
 - **All randomness goes through `random::bytes`**, so every key comes from one place.
 - **Formats are versioned and domain-separated.** Each has a version byte and, where signed or hashed,
   a context string (`raindrop/device-certificate/v1\n`, `raindrop/session-binding/v1\n`,
-  `raindrop/device-pairing/v2\n`, `raindrop/device-link/v2\n`, `raindrop/attachment/v1\n`). A new version is a new context, not a change to the old one.
+  `raindrop/device-pairing/v2\n`, `raindrop/device-link/v2\n`, `raindrop/attachment/v1\n`, `raindrop/root/profile-key/v1\n`). A new version is a new context, not a change to the old one.
 - **Errors are coarse on purpose.** `CryptoError` variants say *what kind* of failure it was; the detail
   string is for logs and is never parsed. The bridge maps them to `CryptoFailureKind`, which the Dart
   side branches on.
@@ -183,7 +184,7 @@ behaviour should be a swappable seam rather than a hard-coded branch:
 
 ## Testing
 
-`cargo test` runs 40 unit tests (store, certificates, backup, link, root, pairing, attachments), 29 camera-effects
+`cargo test` runs 62 unit tests (store, certificates, backup, link, root, pairing, attachments, search, profiles), 29 camera-effects
 tests in `crates/raindrop_video/tests/effects.rs` (four of them only with the segmentation model
 present) plus two in `blur.rs` over its reciprocal division, and 38 integration tests in
 `crates/raindrop_crypto/tests/session.rs`, which drive several devices, each with its own encrypted

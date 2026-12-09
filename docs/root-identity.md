@@ -26,6 +26,7 @@ with HKDF-SHA256 (no salt; `info` is a context string followed by the server key
 | User id (16 bytes, shaped as a version-4 UUID) | `raindrop/root/user-id/v1\n` | The account's id on that server |
 | User identity key seed (32 bytes) | `raindrop/root/identity-key/v1\n` | The Ed25519 `UserIdentity` that certifies the person's devices there |
 | Vault key (32 bytes) | `raindrop/root/vault-key/v1\n` | Seals the vault stored on that server |
+| Profile key (32 bytes) | `raindrop/root/profile-key/v1\n` | Seals the person's profile on that server, see [Profiles](#profiles). `RootSecret::profile_key(server_key)` |
 
 What follows from that:
 
@@ -89,9 +90,31 @@ weakened.
 ```text
 sealed root:  "RDRT" | version: u8 = 1 | nonce: 24 | ciphertext of the 32-byte root
 vault:        "RDVT" | version: u8 = 1 | nonce: 24 | ciphertext
+profile:      "RDPF" | version: u8 = 1 | nonce: 24 | ciphertext of the client's profile bytes
 PIN lock:     "RDPL" | version: u8 = 1 | memory_kib: u32 | iterations: u32 | parallelism: u32
                      | salt: 16 | nonce: 24 | ciphertext
 ```
+
+## Profiles
+
+A member can give a server a picture and an "about" line (`profile.rs`). The server stores them and cannot
+read them. The core only seals and opens bytes; the client owns what is inside.
+
+- **The profile key** is `RootSecret::profile_key(server_key)`, derived like the vault key. Every device
+  paired with the root derives the same one, so nothing is synced, and two servers get unrelated keys.
+- **`seal_profile(key, user_id, plaintext)` / `open_profile(key, user_id, blob)`** use the `RDPF` blob above.
+  The associated data is the header bytes (magic and version) followed by the owner's user id, so a server
+  cannot pass one member's profile off as another's. A wrong key, a wrong owner and any change to the blob
+  all fail as `Verification`.
+- **Other members' keys** travel inside their encrypted messages. The store keeps them in
+  `rd_profile_keys(user_id PK, key, learned_at)`: `Store::remember_profile_key(user_id, key, now)` returns
+  whether the key is new (the first one, or a different one), and `Store::profile_key(user_id)` reads it.
+  `Session::remember_profile_key` calls the first. Call it only with a key from a message MLS proved the
+  member sent.
+- **No rotation.** The key is a function of the root, so it cannot change. Someone who once read a message
+  from a member can keep opening that member's profile.
+
+See [Wire contracts](wire-contracts.md#member-profile).
 
 ## The app PIN
 

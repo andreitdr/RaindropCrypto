@@ -25,6 +25,10 @@ The method surface mirrors `Session` one-for-one; see [Architecture overview](ar
 for what each group does. Two free functions sit outside `CryptoSession`: `safety_number` and
 `backup_needs_passphrase`, both `#[frb(sync)]` since neither touches the store.
 
+The member profile functions are in `api/identity.rs` (`derive_profile_key`, `seal_profile`, `open_profile`,
+plain functions over bytes) and `api/session.rs` (`CryptoSession::remember_profile_key` and `profile_key`,
+which read and write the store). See [Root identity](root-identity.md#profiles).
+
 The changed-identity decision has two more calls besides `accept_changed_identity`:
 `pending_identity_changes()` returns the `PendingIdentityChange` list straight from the encrypted store, so
 it is complete after a restart (what [Identity & trust](identity-and-trust.md#pending-changes-survive-a-restart)

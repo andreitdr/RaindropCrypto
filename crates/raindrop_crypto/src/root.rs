@@ -49,7 +49,7 @@ const VAULT_MAGIC: &[u8; 4] = b"RDVT";
 const PIN_MAGIC: &[u8; 4] = b"RDPL";
 const VERSION: u8 = 1;
 /// Magic and version: all that precedes the nonce in a blob with no KDF parameters.
-const FIXED_HEADER: usize = 5;
+pub(crate) const FIXED_HEADER: usize = 5;
 
 /// The user's root secret. Held only on their paired devices.
 pub struct RootSecret(Zeroizing<[u8; 32]>);
@@ -221,13 +221,13 @@ fn stretch(pin: &str, salt: &[u8], cost: PinCost) -> Result<Zeroizing<[u8; 32]>>
     Ok(key)
 }
 
-fn header(magic: &[u8; 4]) -> Vec<u8> {
+pub(crate) fn header(magic: &[u8; 4]) -> Vec<u8> {
     let mut out = magic.to_vec();
     out.push(VERSION);
     out
 }
 
-fn seal(mut head: Vec<u8>, key: &[u8; 32], bound_to: &[u8], plaintext: &[u8]) -> Result<Vec<u8>> {
+pub(crate) fn seal(mut head: Vec<u8>, key: &[u8; 32], bound_to: &[u8], plaintext: &[u8]) -> Result<Vec<u8>> {
     let nonce = random::bytes::<24>();
     let aad = [head.as_slice(), bound_to].concat();
     let ciphertext = XChaCha20Poly1305::new_from_slice(key)
@@ -246,7 +246,13 @@ fn seal(mut head: Vec<u8>, key: &[u8; 32], bound_to: &[u8], plaintext: &[u8]) ->
 }
 
 /// `header_len` counts the bytes before the nonce (magic, version, and any KDF parameters).
-fn open(magic: &[u8; 4], header_len: usize, key: &[u8; 32], bound_to: &[u8], blob: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+pub(crate) fn open(
+    magic: &[u8; 4],
+    header_len: usize,
+    key: &[u8; 32],
+    bound_to: &[u8],
+    blob: &[u8],
+) -> Result<Zeroizing<Vec<u8>>> {
     if blob.len() < header_len + 24 + 16 || &blob[..4] != magic || blob[4] != VERSION {
         return Err(CryptoError::Malformed("not a Raindrop sealed blob".into()));
     }
@@ -266,7 +272,7 @@ fn open(magic: &[u8; 4], header_len: usize, key: &[u8; 32], bound_to: &[u8], blo
         .map_err(|_| CryptoError::BackupLocked)
 }
 
-fn derive<const N: usize>(secret: &[u8; 32], context: &[u8], server_key: &[u8]) -> Zeroizing<[u8; N]> {
+pub(crate) fn derive<const N: usize>(secret: &[u8; 32], context: &[u8], server_key: &[u8]) -> Zeroizing<[u8; N]> {
     let info = [context, server_key].concat();
     let mut out = Zeroizing::new([0u8; N]);
     Hkdf::<Sha256>::new(None, secret)
@@ -277,7 +283,7 @@ fn derive<const N: usize>(secret: &[u8; 32], context: &[u8], server_key: &[u8]) 
 
 /// A server identity key is a public key; an empty one would quietly give every server the same
 /// derivations, which is exactly what this module exists to prevent.
-fn check_server_key(server_key: &[u8]) -> Result<()> {
+pub(crate) fn check_server_key(server_key: &[u8]) -> Result<()> {
     if server_key.len() < 32 {
         return Err(CryptoError::Malformed("a server identity key is at least 32 bytes".into()));
     }

@@ -67,6 +67,19 @@ code secret that travels only in the pairing code (`RDP2-<pairing id>-<commitmen
 in base32), never to the server, so a relay cannot seal an approval of its own. The server sees only the
 pairing id; nothing it stores or checks depends on the code's layout.
 
+## Member profile
+
+`profile.rs`. The server stores a member's sealed profile as an opaque blob up to 64 KiB
+(`SetProfile`), and only checks the size. Layout: `"RDPF" | version: u8 = 1 | nonce: 24 bytes |
+XChaCha20-Poly1305 ciphertext`, with the bytes before the nonce and the owner's user id as associated
+data. The key comes from `RootSecret::profile_key` (context `"raindrop/root/profile-key/v1\n"`), and
+reaches other members as `MessagePayload.profile_key` (field 9) inside their encrypted messages. What is
+inside the blob is the client's `ProfileContent` (RaindropProto's `payload.proto`). Full detail:
+[Root identity](root-identity.md#profiles).
+
+**If this changes:** a new version byte, the client's `identity_crypto.dart`, and the size limit in the
+server's member profile service if the blob can grow past 64 KiB.
+
 ## Message attestation
 
 A device signs every message it sends so a recipient can later prove to moderators who wrote it

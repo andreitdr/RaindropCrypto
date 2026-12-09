@@ -81,6 +81,12 @@ ciphertext cannot be decrypted a second time.
   overwritten. Both also take the message out of the [search index](#the-search-index), in the same
   transaction.
 
+### Profile keys
+
+`rd_profile_keys(user_id PK, key, learned_at)`: other members' profile keys, learned from their messages.
+`remember_profile_key` upserts and returns whether the key is new; `profile_key` reads it. See
+[Root identity](root-identity.md#profiles).
+
 ### Held messages
 
 `rd_held_messages(group_id, message_id, sender_user_id, sender_device_id, sender_identity_key, epoch,

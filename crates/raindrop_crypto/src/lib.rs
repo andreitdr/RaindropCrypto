@@ -17,6 +17,7 @@ pub mod error;
 pub mod identity;
 pub mod link;
 pub mod pairing;
+pub mod profile;
 pub mod provider;
 mod random;
 pub mod root;
