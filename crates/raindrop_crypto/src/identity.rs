@@ -12,7 +12,6 @@
 
 use ed25519_dalek::{Signature, Signer as _, SigningKey, VerifyingKey};
 use sha2::{Digest, Sha512};
-use zeroize::Zeroizing;
 
 use crate::error::{CryptoError, Result};
 use crate::random;
@@ -33,7 +32,7 @@ impl UserIdentity {
         }
     }
 
-    /// Restores an identity from its 32-byte secret (from this device's store, or from a backup).
+    /// An identity from its 32-byte secret, which the root secret derives (see [`crate::root`]).
     pub fn from_secret(secret: &[u8]) -> Result<Self> {
         let secret: &[u8; 32] = secret
             .try_into()
@@ -43,8 +42,9 @@ impl UserIdentity {
         })
     }
 
-    pub fn secret(&self) -> Zeroizing<[u8; 32]> {
-        Zeroizing::new(self.key.to_bytes())
+    #[cfg(test)]
+    fn secret(&self) -> [u8; 32] {
+        self.key.to_bytes()
     }
 
     /// The public identity key, which the server publishes and other users pin.

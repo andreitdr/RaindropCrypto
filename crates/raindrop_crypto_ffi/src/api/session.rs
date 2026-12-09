@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 
 use flutter_rust_bridge::frb;
-use raindrop_crypto::backup::{self, BackedUpPin, PassphraseCost, RecoveryKey};
 use raindrop_crypto::root::RootSecret;
+use raindrop_crypto::session::VaultPin;
 use raindrop_crypto::{CryptoError, Incoming, Session};
 
 /// What kind of failure a [`CryptoFailure`] is. Dart shows different things for each: a changed
@@ -19,7 +19,7 @@ pub enum CryptoFailureKind {
     StoreLocked,
     /// A user's identity key differs from the one pinned for them; see `user_id`.
     IdentityChanged,
-    /// Wrong recovery key or passphrase, or a damaged backup.
+    /// Wrong recovery words or PIN, or a damaged sealed secret.
     BackupLocked,
     Verification,
     NotFound,
@@ -246,20 +246,6 @@ impl From<raindrop_crypto::store::PendingIdentityChange> for PendingIdentityChan
     }
 }
 
-/// A new device's link offer (upload it), and the commitment and code secret to put in the link code.
-/// The code secret is never uploaded.
-pub struct LinkOffer {
-    pub offer: Vec<u8>,
-    pub commitment: Vec<u8>,
-    pub code_secret: Vec<u8>,
-}
-
-/// A freshly sealed backup, and — for a recovery-key backup — the 24 words to show the user once.
-pub struct SealedBackup {
-    pub blob: Vec<u8>,
-    pub recovery_words: Option<String>,
-}
-
 /// One device's encryption state on one server. Open one per signed-in server; it is safe to call
 /// from several Dart futures at once.
 #[frb(opaque)]
@@ -350,54 +336,15 @@ impl CryptoSession {
 
     /// Takes pins from the vault; a user this device has already pinned is left as it is.
     pub fn import_pins(&self, pins: Vec<PinnedIdentity>) -> Result<()> {
-        let pins: Vec<BackedUpPin> = pins
+        let pins: Vec<VaultPin> = pins
             .into_iter()
-            .map(|p| BackedUpPin {
+            .map(|p| VaultPin {
                 user_id: p.user_id,
                 identity_key: p.identity_key,
                 verified: p.verified,
             })
             .collect();
         Ok(self.session().import_pins(&pins)?)
-    }
-
-    pub fn restore_identity_with_recovery_key(
-        &self,
-        blob: Vec<u8>,
-        recovery_words: String,
-        device_id: String,
-    ) -> Result<DeviceIdentity> {
-        let contents = backup::open_with_recovery_key(&blob, &RecoveryKey::from_words(&recovery_words)?)?;
-        Ok(self.session().restore_identity(&contents, &device_id)?.into())
-    }
-
-    pub fn restore_identity_with_passphrase(
-        &self,
-        blob: Vec<u8>,
-        passphrase: String,
-        device_id: String,
-    ) -> Result<DeviceIdentity> {
-        let contents = backup::open_with_passphrase(&blob, &passphrase)?;
-        Ok(self.session().restore_identity(&contents, &device_id)?.into())
-    }
-
-    /// Seals this user's keys under a new recovery key. Show `recovery_words` once, then drop them.
-    pub fn seal_backup_with_recovery_key(&self) -> Result<SealedBackup> {
-        let key = RecoveryKey::generate();
-        let blob = backup::seal_with_recovery_key(&self.session().backup_contents()?, &key)?;
-        Ok(SealedBackup {
-            blob,
-            recovery_words: Some(key.to_words()),
-        })
-    }
-
-    pub fn seal_backup_with_passphrase(&self, passphrase: String) -> Result<SealedBackup> {
-        let contents = self.session().backup_contents()?;
-        let blob = backup::seal_with_passphrase(&contents, &passphrase, PassphraseCost::default())?;
-        Ok(SealedBackup {
-            blob,
-            recovery_words: None,
-        })
     }
 
     /// Signs the server's session-binding challenge with this device's key.
@@ -413,27 +360,6 @@ impl CryptoSession {
     /// Signs the attestation of a message that carries files (context `raindrop/message-attestation/v2`).
     pub fn sign_message_attestation_v2(&self, canonical: Vec<u8>) -> Result<Vec<u8>> {
         Ok(self.session().sign_message_attestation_v2(&canonical)?)
-    }
-
-    /// New device: makes its key and a link offer for an existing device to approve.
-    pub fn begin_device_link(&self, user_id: String, device_id: String) -> Result<LinkOffer> {
-        let (offer, commitment, code_secret) = self.session().begin_device_link(&user_id, &device_id)?;
-        Ok(LinkOffer {
-            offer,
-            commitment: commitment.to_vec(),
-            code_secret: code_secret.to_vec(),
-        })
-    }
-
-    /// Existing device: checks the offer against the link code's commitment and approves it, sealed
-    /// to the link code's secret.
-    pub fn approve_device_link(&self, offer: Vec<u8>, commitment: Vec<u8>, code_secret: Vec<u8>) -> Result<Vec<u8>> {
-        Ok(self.session().approve_device_link(&offer, &commitment, &code_secret)?)
-    }
-
-    /// New device: opens the approval and becomes a full device of the user.
-    pub fn complete_device_link(&self, approval: Vec<u8>) -> Result<DeviceIdentity> {
-        Ok(self.session().complete_device_link(&approval)?.into())
     }
 
     pub fn pinned_identity(&self, user_id: String) -> Result<Option<PinnedIdentity>> {
@@ -634,10 +560,4 @@ impl CryptoSession {
 #[frb(sync)]
 pub fn safety_number(user_a: String, key_a: Vec<u8>, user_b: String, key_b: Vec<u8>) -> String {
     raindrop_crypto::identity::safety_number(&user_a, &key_a, &user_b, &key_b)
-}
-
-/// Whether a backup needs a passphrase (rather than recovery words) to open.
-#[frb(sync)]
-pub fn backup_needs_passphrase(blob: Vec<u8>) -> Result<bool> {
-    Ok(backup::needs_passphrase(&blob)?)
 }

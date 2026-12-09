@@ -7,8 +7,8 @@ checks it. Code: `identity.rs`, `validation.rs`, `store.rs` (the pins), and the 
 
 ## The model
 
-- **One identity key per user** (`UserIdentity`, Ed25519). The private half exists only on the user's
-  own devices and inside their [sealed backup](key-backup.md). The server stores the public half so other
+- **One identity key per user** (`UserIdentity`, Ed25519). The private half is never stored: a device derives it from
+  the person's [root secret](root-identity.md) when it certifies itself, uses it, and drops it. The server stores the public half so other
   users can fetch it, but can never sign with it.
 - **One signature key per device**, made when the device is set up and held in MLS storage. It is the
   key the device signs its MLS messages with.
@@ -159,20 +159,21 @@ times (each round hashing the previous digest with the identity key), and the fi
 
 ## Session binding
 
-A password opens a *session* on the server; a device key **binds** it, proving the session runs on a
-device that holds the key. `Session::sign_session_challenge(nonce)` signs
+A session on the server is **bound** by a device key, proving the session runs on a device that holds
+the key. `Session::sign_session_challenge(nonce)` signs
 `"raindrop/session-binding/v1\n" ‖ nonce` with the device's signature key (plain Ed25519; a test pins
 this). The server checks it against the device key in the certificate it stored. The prefix means the
 signature is good for nothing else. The server side, including which actions need a bound session, is
 in the server's [E2EE doc](../../RaindropServer/docs/e2ee.md).
 
-## Creating and restoring an identity
+## Creating an identity
 
 | Call | When | Identity key | Device key |
 |---|---|---|---|
 | `create_identity(user_id, device_id)` | The user's first device | New | New |
-| `restore_identity(backup, device_id)` | Every old device is gone; the [backup](key-backup.md) is opened | From the backup (so peers' safety numbers do not change) | New |
-| `complete_device_link(approval)` | An existing device approved this one; see [Device linking](device-linking.md) | From the approval | Made at `begin_device_link` |
+| `create_identity_from_root(root, server_key, device_id)` | Every device the app makes: the root secret gives the account id and identity key (see [Root identity, vault & pairing](root-identity.md)) | Derived, the same on every device of the person | New |
 
-Restoring also brings back the identity pins the user had made, verified flags included, so trust
-decisions survive the move.
+The device does not keep the identity secret: it certifies itself once and the secret is dropped, so a
+stolen store cannot certify another device. Opening a store deletes the `identity.uik_secret` and
+`link.*` secrets that older builds kept. Trust decisions follow a person to a new device through the
+vault's pins (`export_pins` / `import_pins`, see [Root identity, vault & pairing](root-identity.md#the-vault)).

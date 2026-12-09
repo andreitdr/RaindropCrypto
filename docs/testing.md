@@ -26,17 +26,16 @@ debug build without it would make `cargo test` noticeably slower.
 
 ## What `cargo test` covers
 
-**`raindrop_crypto`, unit tests (40)** — one `#[cfg(test)] mod tests` per module:
+**`raindrop_crypto`, unit tests (32)** — one `#[cfg(test)] mod tests` per module:
 
 | Module | Covers |
 |---|---|
 | `attachment` | Round trips at every segment boundary; the length formula inverts exactly and rejects impossible lengths; fresh key and nonce per file; a flipped byte, a truncation at a segment boundary, reordered segments, a wrong key, version or expected hash are refused; failed file operations leave no output. See [Attachments](attachments.md#tests) |
-| `backup` | Recovery-key round trip; a wrong recovery key refused; a mistyped word caught by the BIP-39 checksum; passphrase round trip and tamper detection (a flipped header byte fails to open) |
+| `recovery` | The words round-trip to the same recovery key; words that are not a recovery key (a mistyped word, caught by the BIP-39 checksum) are refused |
 | `identity` | A certificate round-trips and verifies; a tampered one does not; an identity survives being reconstructed from its secret; safety numbers are symmetric and depend on the keys |
-| `link` | An offer round-trips (and a truncated one fails); only the offering device's exchange key opens an approval, and only for the exact offer it was sealed to; an approval sealed without the link code's secret does not open; the commitment changes with any part of the offer |
 | `store` | A wrong key is refused (`StoreLocked`); the file on disk (database and WAL) contains no SQLite header or a known plaintext marker; identity pins refuse a changed key until explicitly replaced, and record verification; messages page newest-first; groups left for a changed identity are recorded per key (a second refusal replaces the first), cleared by that key or by deleting the group, and listed with the pin |
 
-**`raindrop_crypto`, integration tests (38, `tests/session.rs`, plus one `#[ignore]`d fixture printer)** — several devices, each with its own
+**`raindrop_crypto`, integration tests (35 run, plus one `#[ignore]`d fixture printer; `tests/session.rs`)** — several devices, each with its own
 encrypted store on disk, exchanging the bytes a delivery service would carry (no networking):
 
 - Two devices exchange messages
@@ -60,10 +59,7 @@ encrypted store on disk, exchanging the bytes a delivery service would carry (no
 - Of two racing commits for the same epoch, only one wins
 - An own commit this device discarded (the server kept it but answered with an error) is `ResyncRequired` when echoed, not a silent `OwnMessage`; with a different commit pending, that echo still merges nothing and leaves the epoch as it was, and the pending commit's own echo merges afterwards
 - The echo of a pending `add_members` and `remove_members` commit still merges
-- A backup restores the identity onto a new device
-- A new device is linked from an existing one
-- A link offer that does not match its code is refused
-- A link approval the server sealed itself, without the code secret, is refused, and the real one still completes the link
+- Opening a store deletes the identity secret and the unfinished-link secrets older builds kept in it, and leaves the identity working
 - The session-challenge signature is plain Ed25519 by the device key
 
 Add new multi-device behaviour here; add single-module logic (a new format, a new validation rule) as a
@@ -99,9 +95,8 @@ The client (Flutter) has its own tests that exercise this crate through the brid
   bridge, and that a refused join shows up in `pendingIdentityChanges` and is cleared by accepting the
   presented key. The generated Dart must be regenerated first or this test cannot compile.
 - An integration test runs the real Rust core against a **real RaindropServer**, covering the parts that
-  need a server: registering the first device, session binding (including a signature from the wrong
-  key), an impostor certificate, linking a device through the relay, revocation ending a session,
-  restoring from the recovery key, the unbound-session restriction, and an identity reset. It skips
+  need a server: signing the first device in, session binding (including a signature from the wrong
+  key), an impostor certificate, revocation ending a session, and the unbound-session restriction. It skips
   itself unless `RAINDROP_TEST_SERVER=host:port` names a server with a fresh database.
 
 ## Regenerating the Dart bindings

@@ -19,7 +19,7 @@ Raindrop is three repositories, checked out side by side in one folder:
 | Project | What it is | Its docs |
 |---|---|---|
 | **RaindropCrypto** (this one) | The end-to-end encryption core: Rust, MLS over OpenMLS, no networking | you are here |
-| [RaindropServer](../../RaindropServer/docs/README.md) | The self-hosted .NET backend. Carries bytes it cannot read: ciphertext, group state, sealed backups, device-link blobs | [docs](../../RaindropServer/docs/README.md) · [its E2EE side](../../RaindropServer/docs/e2ee.md) |
+| [RaindropServer](../../RaindropServer/docs/README.md) | The self-hosted .NET backend. Carries bytes it cannot read: ciphertext, group state, the sealed root and vault, pairing blobs | [docs](../../RaindropServer/docs/README.md) · [its E2EE side](../../RaindropServer/docs/e2ee.md) |
 | [RaindropClient](../../RaindropClient/docs/README.md) | The Flutter app. The only caller of this code — it compiles `raindrop_crypto_ffi` into the app | [docs](../../RaindropClient/docs/README.md) · [its crypto doc](../../RaindropClient/docs/crypto.md) |
 
 What binds the three together is not code but byte formats: everything in
@@ -32,8 +32,6 @@ What binds the three together is not code but byte formats: everything in
 | [Architecture overview](architecture-overview.md) | The two crates, every module, how a `Session` is used, what the core does and does not do |
 | [Identity & trust](identity-and-trust.md) | User identity keys, device certificates, credential validation and pinning, safety numbers, session binding |
 | [Groups & messages](groups-and-messages.md) | MLS groups, key packages, commits and epochs, joining, encrypting and receiving, the message cache, exported secrets |
-| [Key backup](key-backup.md) | The recovery key, the Argon2id passphrase path, the sealed blob format |
-| [Device linking](device-linking.md) | Moving an identity onto a new device through a server that cannot read or substitute it |
 | [Root identity, vault & pairing](root-identity.md) | The one root secret, per-server accounts derived from it, passwordless sign-in signatures, the recovery seed, the vault, the app PIN, pairing a device |
 | [Attachments](attachments.md) | Files: the per-file key, the chunked `raindrop/attachment/v1` format, the length contract with the server |
 | [Camera effects](video-effects.md) | Background blur and background replacement on a call's camera: the I420 frame boundary, the two clocks, the mask, the degradation ladder, the segmentation seam |
@@ -57,8 +55,8 @@ What binds the three together is not code but byte formats: everything in
   the app. [RaindropServer](../../RaindropServer/docs/e2ee.md) reads the formats in
   [Wire contracts](wire-contracts.md) but has none of this code.
 - **What's implemented:** device identities and certificates, credential validation with identity
-  pinning, safety numbers, session-binding signatures, message attestations, device linking, the
-  recovery-key and passphrase backup, the encrypted store with its message cache, MLS groups (add,
+  pinning, safety numbers, session-binding signatures, message attestations, the root
+  identity with its recovery key, vault and pairing, the encrypted store with its message cache, MLS groups (add,
   remove, self-update, welcome, external join, commit merge/discard), message encrypt/decrypt, the
   chunked attachment format, and exported secrets for call keys.
 - **In use end to end:** the client drives each channel's MLS group through the server's

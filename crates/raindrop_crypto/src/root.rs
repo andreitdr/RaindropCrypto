@@ -11,7 +11,7 @@
 //! Because the server's key is part of every derivation, two servers cannot tell that their accounts
 //! belong to the same person, and nothing one server stores is of use on another.
 //!
-//! When every device is gone, the **recovery key** (24 words, [`crate::backup::RecoveryKey`]) brings
+//! When every device is gone, the **recovery key** (24 words, [`crate::recovery::RecoveryKey`]) brings
 //! the root back. A [`RecoverySeed`] is what devices keep of it: enough to find and open the sealed
 //! root on any one server, and to seal it again on a server joined later.
 //!
@@ -32,10 +32,10 @@ use hkdf::Hkdf;
 use sha2::Sha256;
 use zeroize::Zeroizing;
 
-use crate::backup::RecoveryKey;
 use crate::error::{CryptoError, Result};
 use crate::identity::UserIdentity;
 use crate::random;
+use crate::recovery::RecoveryKey;
 
 const USER_ID_CONTEXT: &[u8] = b"raindrop/root/user-id/v1\n";
 const IDENTITY_CONTEXT: &[u8] = b"raindrop/root/identity-key/v1\n";
@@ -152,7 +152,7 @@ impl RecoverySeed {
 }
 
 /// Argon2id cost for the app PIN that guards the identity on a device with no biometrics or system
-/// credential to lean on. Lighter than a backup passphrase: it runs every time the app is unlocked,
+/// credential to lean on. Kept light on purpose: it runs every time the app is unlocked,
 /// and the blob it protects never leaves the device.
 #[derive(Clone, Copy, Debug)]
 pub struct PinCost {

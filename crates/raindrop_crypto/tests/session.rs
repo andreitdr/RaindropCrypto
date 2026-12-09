@@ -1,8 +1,6 @@
 //! End-to-end behaviour of [`Session`]: several devices, each with its own encrypted store on disk,
 //! exchanging the bytes a delivery service would carry.
 
-use raindrop_crypto::backup::{self, RecoveryKey};
-use raindrop_crypto::identity::safety_number;
 use raindrop_crypto::{CryptoError, Incoming, Session};
 use tempfile::TempDir;
 
@@ -756,153 +754,24 @@ fn the_echo_of_each_kind_of_pending_commit_still_merges() {
 }
 
 #[test]
-fn a_backup_restores_the_identity_onto_a_new_device() {
-    let (alice, bob) = alice_and_bob();
-    let before = safety_number(
-        "alice",
-        &alice.session.device().unwrap().user_identity_key,
-        "bob",
-        &bob.session.device().unwrap().user_identity_key,
-    );
+fn opening_a_store_deletes_the_secrets_older_builds_kept_in_it() {
+    let mut alice = Device::new("alice", "alice-laptop", 5);
+    let retired = ["identity.uik_secret", "link.offer", "link.exchange_secret", "link.code_secret"];
+    for name in retired {
+        assert!(
+            alice.session.store().get_meta(name).unwrap().is_none(),
+            "{name} is not stored any more"
+        );
+        alice.session.store().put_meta(name, &[7; 32]).unwrap();
+    }
+    let identity = alice.session.device().unwrap().clone();
 
-    let recovery = RecoveryKey::generate();
-    let blob = backup::seal_with_recovery_key(&alice.session.backup_contents().unwrap(), &recovery).unwrap();
+    alice.reopen();
 
-    // Every device lost; Alice types her 24 words into a fresh install.
-    let mut replacement = Device::blank(5);
-    let contents =
-        backup::open_with_recovery_key(&blob, &RecoveryKey::from_words(&recovery.to_words()).unwrap()).unwrap();
-    let restored = replacement
-        .session
-        .restore_identity(&contents, "alice-new-laptop")
-        .unwrap();
-
-    assert_eq!(
-        restored.user_identity_key,
-        alice.session.device().unwrap().user_identity_key
-    );
-    assert_ne!(
-        restored.device_signature_key,
-        alice.session.device().unwrap().device_signature_key
-    );
-    assert!(
-        replacement.session.store().pinned_identity("bob").unwrap().is_some(),
-        "pins survive the restore"
-    );
-
-    let after = safety_number(
-        "alice",
-        &restored.user_identity_key,
-        "bob",
-        &bob.session.device().unwrap().user_identity_key,
-    );
-    assert_eq!(before, after);
-
-    // The restored device is accepted by Bob as Alice, because it carries her real identity key.
-    let group_info = bob.session.group_info(CHANNEL).unwrap();
-    let (_, pending) = replacement
-        .session
-        .join_by_external_commit(CHANNEL, &group_info)
-        .unwrap();
-    replacement.session.merge_pending_commit(CHANNEL).unwrap();
-    bob.session.process(&pending.commit).unwrap();
-
-    let _ = &mut replacement;
-    let hello = send(&bob, "m1", "welcome back");
-    assert_eq!(receive(&replacement, "m1", &hello), "welcome back");
-}
-
-#[test]
-fn a_new_device_is_linked_from_an_existing_one() {
-    let (alice, bob) = alice_and_bob();
-    let mut phone = Device::blank(11);
-
-    let (offer, commitment, code_secret) = phone.session.begin_device_link("alice", "alice-phone").unwrap();
-    let approval = alice
-        .session
-        .approve_device_link(&offer, &commitment, code_secret.as_slice())
-        .unwrap();
-    let linked = phone.session.complete_device_link(&approval).unwrap();
-
-    assert_eq!(linked.user_id, "alice");
-    assert_eq!(linked.device_id, "alice-phone");
-    assert_eq!(
-        linked.user_identity_key,
-        alice.session.device().unwrap().user_identity_key
-    );
-    assert!(
-        phone.session.store().pinned_identity("bob").unwrap().is_some(),
-        "pins travel with the link"
-    );
-
-    // Bob accepts the phone as Alice: its certificate carries her real identity key.
-    let commit = bob.session.add_members(CHANNEL, &[phone.key_package()]).unwrap();
-    bob.session.merge_pending_commit(CHANNEL).unwrap();
-    alice.session.process(&commit.commit).unwrap();
-    phone.session.join_from_welcome(&commit.welcome.unwrap()).unwrap();
-    let hello = send(&bob, "m1", "hi phone");
-    assert_eq!(receive(&phone, "m1", &hello), "hi phone");
-
-    let _ = &mut phone;
-}
-
-#[test]
-fn a_link_offer_that_does_not_match_its_code_is_refused() {
-    let (alice, _bob) = alice_and_bob();
-    let mut phone = Device::blank(12);
-    let mut attacker = Device::blank(13);
-
-    let (_, commitment, code_secret) = phone.session.begin_device_link("alice", "alice-phone").unwrap();
-    // The server swaps in an offer of its own; the code the user carried does not match it.
-    let (substituted, _, _) = attacker.session.begin_device_link("alice", "alice-phone").unwrap();
-    assert!(matches!(
-        alice
-            .session
-            .approve_device_link(&substituted, &commitment, code_secret.as_slice()),
-        Err(CryptoError::Verification(_))
-    ));
-
-    // An offer for a different user is refused even with a matching code.
-    let (for_bob, bob_code, bob_secret) = attacker.session.begin_device_link("bob", "x").unwrap();
-    assert!(
-        alice
-            .session
-            .approve_device_link(&for_bob, &bob_code, bob_secret.as_slice())
-            .is_err()
-    );
-
-    let _ = (&mut phone, &mut attacker);
-}
-
-#[test]
-fn a_link_approval_sealed_by_the_server_is_refused() {
-    let (alice, _bob) = alice_and_bob();
-    let mut phone = Device::blank(14);
-    // The server has an identity of its own, made out to the same user, and the phone's offer, from
-    // which it can compute the commitment. It never sees the code secret in the link code.
-    let server = Device::new("alice", "server-made", 15);
-
-    let (offer, commitment, code_secret) = phone.session.begin_device_link("alice", "alice-phone").unwrap();
-    let forged = server
-        .session
-        .approve_device_link(&offer, &commitment, &[0u8; 16])
-        .unwrap();
-    assert!(matches!(
-        phone.session.complete_device_link(&forged),
-        Err(CryptoError::Verification(_))
-    ));
-    assert!(phone.session.device().is_none(), "nothing is installed from a forged approval");
-
-    // The link is still in progress, and the real approval completes it.
-    let approval = alice
-        .session
-        .approve_device_link(&offer, &commitment, code_secret.as_slice())
-        .unwrap();
-    let linked = phone.session.complete_device_link(&approval).unwrap();
-    assert_eq!(
-        linked.user_identity_key,
-        alice.session.device().unwrap().user_identity_key
-    );
+    for name in retired {
+        assert!(alice.session.store().get_meta(name).unwrap().is_none(), "{name}");
+    }
+    assert_eq!(alice.session.device(), Some(&identity), "the device is still itself");
 }
 
 #[test]
@@ -1067,7 +936,7 @@ fn a_sign_in_signature_is_bound_to_the_server_and_the_nonce() {
 
 #[test]
 fn pins_from_the_vault_add_trust_but_never_replace_a_key() {
-    use raindrop_crypto::backup::BackedUpPin;
+    use raindrop_crypto::session::VaultPin;
 
     let alice = Device::new("alice", "a1", 34);
     let now = 1_700_000_000;
@@ -1076,12 +945,12 @@ fn pins_from_the_vault_add_trust_but_never_replace_a_key() {
     alice
         .session
         .import_pins(&[
-            BackedUpPin {
+            VaultPin {
                 user_id: "bob".into(),
                 identity_key: vec![2; 32],
                 verified: true,
             },
-            BackedUpPin {
+            VaultPin {
                 user_id: "carol".into(),
                 identity_key: vec![3; 32],
                 verified: true,

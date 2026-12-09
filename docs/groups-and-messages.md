@@ -151,8 +151,8 @@ channel's id) because the group info comes from the server, which must not choos
 MLS deletes each epoch's keys once the group moves on; that is what forward secrecy means. Ciphertext
 fetched again from the server later can no longer be decrypted, so **the cache is the only copy of the
 plaintext**. History is read from it. Because the plaintext is kept in the same encrypted database as the
-device's private keys, losing the store loses the history; a restore from [backup](key-backup.md) brings
-back the identity, not old messages ("History is forward-only").
+device's private keys, losing the store loses the history; signing in again on a new device (with the
+recovery words, or by pairing) brings back the identity, not old messages ("History is forward-only").
 
 ## Replacing a broken group
 

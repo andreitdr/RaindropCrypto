@@ -3,7 +3,7 @@
 //! this belongs to a server's [`super::session::CryptoSession`]; Dart keeps the secrets in the
 //! platform's secure storage and passes them in.
 
-use raindrop_crypto::backup::RecoveryKey;
+use raindrop_crypto::recovery::RecoveryKey;
 use raindrop_crypto::pairing;
 use raindrop_crypto::root::{self, PinCost, RecoverySeed, RootSecret};
 

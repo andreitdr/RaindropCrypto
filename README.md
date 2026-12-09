@@ -18,7 +18,7 @@ on.
 
 | Crate | Role |
 |---|---|
-| `crates/raindrop_crypto` | The core. `Session` is one device's state on one server. It covers MLS groups (OpenMLS, ciphersuite `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519`), user identity keys and device certificates, credential validation with identity pinning, session-binding signatures, device linking (`link.rs`: X25519 + HKDF + XChaCha20-Poly1305, bound to a link-code commitment), the recovery-key / Argon2id key backup, and a SQLCipher-encrypted local store that includes the decrypted message cache. It does no networking. |
+| `crates/raindrop_crypto` | The core. `Session` is one device's state on one server. It covers MLS groups (OpenMLS, ciphersuite `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519`), user identity keys and device certificates, credential validation with identity pinning, session-binding signatures, the root secret with the per-server accounts, sealed root and vault derived from it, the 24-word recovery key, device pairing (`pairing.rs`), and a SQLCipher-encrypted local store that includes the decrypted message cache. It does no networking. |
 | `crates/raindrop_crypto_ffi` | The flutter_rust_bridge API (`src/api/`) over the core. `src/frb_generated.rs` is generated. |
 
 ## Commands

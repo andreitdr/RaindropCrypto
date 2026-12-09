@@ -22,8 +22,8 @@ the guard from a `PoisonError` rather than propagating it, since a panic mid-cal
 half-written that SQLite's own transactions did not already roll back.
 
 The method surface mirrors `Session` one-for-one; see [Architecture overview](architecture-overview.md#how-a-session-is-used)
-for what each group does. Two free functions sit outside `CryptoSession`: `safety_number` and
-`backup_needs_passphrase`, both `#[frb(sync)]` since neither touches the store.
+for what each group does. One free function sits outside `CryptoSession`: `safety_number`, `#[frb(sync)]` since it does not touch
+the store.
 
 The changed-identity decision has two more calls besides `accept_changed_identity`:
 `pending_identity_changes()` returns the `PendingIdentityChange` list straight from the encrypted store, so

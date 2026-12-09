@@ -29,8 +29,8 @@ It is shared by two other projects, and several of its byte formats are a contra
 - [RaindropClient](../RaindropClient/CLAUDE.md) (Flutter) is the only consumer of the code. It compiles
   `raindrop_crypto_ffi` into the app and reaches it through generated Dart bindings.
 - [RaindropServer](../RaindropServer/CLAUDE.md) (.NET) never links this code. It parses the device
-  certificate and verifies session-binding signatures against the formats defined here, and stores the
-  opaque backup and link blobs this crate produces.
+  certificate and verifies session-binding signatures against the formats defined here, and relays the
+  opaque pairing blobs this crate produces.
 
 If a change touches a format listed in [`docs/wire-contracts.md`](docs/wire-contracts.md), update the
 server's [`docs/e2ee.md`](../RaindropServer/docs/e2ee.md) and the client's
@@ -124,14 +124,13 @@ A Cargo workspace of three crates under `crates/`:
 
 | Module | Holds |
 |---|---|
-| `session.rs` | `Session`, the entry point: one device's state on one server. Identity, session binding, device linking, key packages, MLS groups, commits, message encrypt/decrypt, the message cache, exported secrets |
+| `session.rs` | `Session`, the entry point: one device's state on one server. Identity, session binding, key packages, MLS groups, commits, message encrypt/decrypt, the message cache, exported secrets |
 | `identity.rs` | `UserIdentity` (Ed25519), `DeviceCertificate`, `safety_number` |
 | `validation.rs` | `CredentialValidator` (trait) and `PinnedIdentityValidator`, the default |
 | `attachment.rs` | Files: the per-file key and the chunked `raindrop/attachment/v1` format (XChaCha20-Poly1305 STREAM), whose length formula the server relies on |
-| `backup.rs` | `RecoveryKey` (24 BIP-39 words), the Argon2id passphrase path, the sealed blob format |
+| `recovery.rs` | `RecoveryKey`, the 24 BIP-39 words |
 | `root.rs` | `RootSecret` and the per-server account derived from it, `RecoverySeed`, the sealed root and vault, the app PIN lock |
 | `pairing.rs` | Pairing a new device: `Offer`, the pairing-code `commitment`, the sealed approval carrying the root |
-| `link.rs` | Device linking: `Offer`, the link-code `commitment`, the X25519 + HKDF + XChaCha20-Poly1305 approval |
 | `store.rs` | `Store`: the SQLCipher-encrypted local database (own keys, identity pins, decrypted message cache) |
 | `provider.rs` | `RaindropProvider`: the OpenMLS provider (RustCrypto primitives, SQLite storage in the same file) |
 | `error.rs` | `CryptoError`, the one error type |
@@ -160,7 +159,7 @@ Full reference: [`docs/architecture-overview.md`](docs/architecture-overview.md)
 - **All randomness goes through `random::bytes`**, so every key comes from one place.
 - **Formats are versioned and domain-separated.** Each has a version byte and, where signed or hashed,
   a context string (`raindrop/device-certificate/v1\n`, `raindrop/session-binding/v1\n`,
-  `raindrop/device-pairing/v2\n`, `raindrop/device-link/v2\n`, `raindrop/attachment/v1\n`). A new version is a new context, not a change to the old one.
+  `raindrop/device-pairing/v2\n`, `raindrop/attachment/v1\n`). A new version is a new context, not a change to the old one.
 - **Errors are coarse on purpose.** `CryptoError` variants say *what kind* of failure it was; the detail
   string is for logs and is never parsed. The bridge maps them to `CryptoFailureKind`, which the Dart
   side branches on.
@@ -182,9 +181,9 @@ behaviour should be a swappable seam rather than a hard-coded branch:
 
 ## Testing
 
-`cargo test` runs 40 unit tests (store, certificates, backup, link, root, pairing, attachments), 29 camera-effects
+`cargo test` runs 32 unit tests (store, certificates, recovery, root, pairing, attachments), 29 camera-effects
 tests in `crates/raindrop_video/tests/effects.rs` (four of them only with the segmentation model
-present) plus two in `blur.rs` over its reciprocal division, and 38 integration tests in
+present) plus two in `blur.rs` over its reciprocal division, and 36 integration tests (one of them ignored) in
 `crates/raindrop_crypto/tests/session.rs`, which drive several devices, each with its own encrypted
 store on disk, exchanging the bytes a delivery service would carry. Add multi-device behaviour there.
 The client has Dart tests that load the built library, and an integration test against a live server;

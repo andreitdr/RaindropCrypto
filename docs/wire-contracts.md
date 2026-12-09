@@ -24,8 +24,7 @@ version: u8 = 1 | user_id | device_id | device_signature_key | user_identity_key
 ```
 
 Every non-fixed field is length-prefixed: `u16` big-endian length, then that many bytes. A field longer than
-65,535 bytes cannot be encoded: `to_bytes` (and `certify_device`, and `Offer::to_bytes` for pairing and
-linking) return `Malformed` rather than truncating the length. `user_id` and
+65,535 bytes cannot be encoded: `to_bytes` (and `certify_device`, and `Offer::to_bytes` for pairing) return `Malformed` rather than truncating the length. `user_id` and
 `device_id` are UTF-8 text — UUIDs in practice, but the *exact text the client wrote* is what is signed
 and what the server compares, never a re-formatted `Guid`, because re-formatting (case, hyphenation)
 would break the signature. `signature` is Ed25519 by `user_identity_key` over everything up to
@@ -80,38 +79,6 @@ for each other.
 
 **If this changes:** a new context, the client's `attestationBytes`, and the server's `Canonical` /
 `CanonicalWithFiles` (both sides test against the same golden vector).
-
-## Device link
-
-Two formats, both in `link.rs`:
-
-- **Offer** (`Offer::to_bytes` / `from_bytes`): `version: u8 = 1 | user_id | device_id |
-  device_signature_key | exchange_key: 32 bytes`, same length-prefix convention as the certificate.
-  Uploaded as-is; the server stores and relays it without reading it as anything but bytes
-  (`POST /api/e2ee/device-link/start` / `offer`).
-- **Link code**: `RDL2-<link id>-<commitment>-<code secret>`, where `<link id>` comes from the server,
-  `<commitment>` is `link::commitment(offer)`: the first 16 bytes of `SHA-256("raindrop/device-link/v2\n"
-  ‖ offer)`, and `<code secret>` is 16 random bytes from `begin_device_link` that are never uploaded.
-  Both are base32. The prefix `RDL2` is the only part either side parses as a literal; the rest is
-  opaque to the server, which only ever receives the link id.
-- **Approval** (`seal_approval` / `open_approval`): `version: u8 = 2 | sender_public_key: 32 bytes |
-  nonce: 24 bytes | XChaCha20-Poly1305 ciphertext`, its key salted with the code secret. The server
-  stores and relays it as an opaque blob (`POST /api/e2ee/device-link/approve` / `approval`), up to
-  8 KiB; the size is unchanged from version 1.
-
-Full detail: [Device linking](device-linking.md).
-
-**If this changes:** update `link.rs`, the server's `IDeviceLinkRelay` size limits if they depend on the
-format's size, and both e2ee docs' descriptions of the flow.
-
-## Key backup blob
-
-`backup.rs`. Stored by the server as an opaque blob up to 64 KiB (`POST /api/e2ee/backup/put`), read back
-to any password session (`GET /api/e2ee/backup`) — the server never opens it. Full layout in
-[Key backup](key-backup.md#blob-layout).
-
-**If this changes:** update `backup.rs` and the size limit in `E2eeOptions` on the server if the new
-layout can exceed it.
 
 ## Attachment
 

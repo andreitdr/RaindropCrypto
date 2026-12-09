@@ -3,14 +3,14 @@
 One person, one identity, on every device they pair and every server they join — with no central
 service and without any two servers being able to tell their accounts belong to the same person.
 
-Code: `root.rs`, `pairing.rs`, and four `Session` methods (`create_identity_from_root` and
+Code: `root.rs`, `recovery.rs`, `pairing.rs`, and four `Session` methods (`create_identity_from_root` and
 `create_identity_from_root_for`, `sign_auth_challenge`, `export_pins` / `import_pins`). Bridge: `api/identity.rs`.
 
 > **Status.** The core, its bridge functions and its tests are in place, and the server accepts the
 > sign-in signature and stores and relays the blobs (`RaindropServer/docs/e2ee.md`). The client is built on it
-> ([its identity doc](../../RaindropClient/docs/identity.md)). No longer called by the client, and due to be removed:
-> the randomly generated per-server identity ([Identity & trust](identity-and-trust.md)),
-> [Device linking](device-linking.md) and the per-server [Key backup](key-backup.md).
+> ([its identity doc](../../RaindropClient/docs/identity.md)). Device linking and the per-server key backup
+> this replaced are gone; `Session::create_identity`, which makes a random per-server identity
+> ([Identity & trust](identity-and-trust.md)), is no longer called by the client.
 
 ## The root secret
 
@@ -60,7 +60,7 @@ another server yields a signature that server cannot use. See [Wire contracts](w
 
 ## Recovery
 
-The recovery key is still 24 BIP-39 words (`backup::RecoveryKey`). A `RecoverySeed`
+The recovery key is still 24 BIP-39 words (`recovery::RecoveryKey`). A `RecoverySeed`
 (`HKDF(recovery key, "raindrop/recovery/seed/v1\n")`) is what devices keep of it, so the words need not
 stay on the device. From the seed, per server:
 
@@ -96,15 +96,14 @@ PIN lock:     "RDPL" | version: u8 = 1 | memory_kib: u32 | iterations: u32 | par
 ## The app PIN
 
 `root::seal_with_pin` / `open_with_pin`, for a device with no biometric or system credential. Argon2id,
-64 MiB and 3 passes by default (`PinCost`): lighter than a backup passphrase because it runs at every
+64 MiB and 3 passes by default (`PinCost`): light enough to run at every
 unlock and the blob never leaves the device. On opening, the cost read from the blob must be within
 19 MiB–512 MiB, 1–10 passes and 1–8 lanes of parallelism, checked before the KDF runs; anything else is
 `Malformed`. A wrong PIN is `BackupLocked`.
 
 ## Pairing a device
 
-`pairing.rs`. Once per device, covering every server — unlike device linking, which moved one server's
-identity and named a user.
+`pairing.rs`. Once per device, covering every server — not one server at a time, and it names no user.
 
 1. The **new** device calls `pairing::begin(device_name, platform)`: an offer (name, platform, a fresh
    X25519 key), its 16-byte commitment, a random 16-byte code secret (`CODE_SECRET_LENGTH`), and the

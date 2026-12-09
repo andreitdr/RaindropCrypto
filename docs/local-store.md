@@ -47,13 +47,13 @@ Raindrop's own tables, so a column added to an existing table would need a guard
 |---|---|
 | `identity.user_id` | The user's id |
 | `identity.device_id` | This device's id |
-| `identity.uik_secret` | The user identity secret (32 bytes) |
 | `identity.device_signature_public` | The device signature public key (its private half is in the MLS storage) |
 | `identity.device_certificate` | The certificate bytes |
-| `link.offer` | An unfinished [device link](device-linking.md)'s offer |
-| `link.exchange_secret` | Its X25519 secret |
-| `link.code_secret` | Its link code's 16-byte code secret |
 | `pending_commit.<group id in hex>` | SHA-256 of the exact bytes of this device's pending commit for that group, while it is pending. Written by `add_members`, `remove_members` and `self_update`; deleted on merge, discard, `reset_group`, `delete_group`, and when another member's commit takes the epoch. See [Groups & messages](groups-and-messages.md#commits-and-epochs) |
+
+`Session::open` deletes the keys older builds kept here and nothing reads any more: `identity.uik_secret`
+(the account's identity secret, now derived from the root secret when a device certifies itself, and not
+stored) and `link.offer`, `link.exchange_secret` and `link.code_secret` (an unfinished device link).
 
 ### Identity pins
 

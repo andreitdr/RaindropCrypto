@@ -34,8 +34,8 @@ pub enum CryptoError {
         presented_key: Vec<u8>,
     },
 
-    /// A backup could not be opened: wrong recovery key or passphrase, or a damaged blob.
-    #[error("the backup could not be decrypted")]
+    /// A sealed root, vault or PIN lock could not be opened: wrong recovery words or PIN, or a damaged blob.
+    #[error("the sealed secret could not be decrypted")]
     BackupLocked,
 
     /// No group, key or identity with that name exists locally.

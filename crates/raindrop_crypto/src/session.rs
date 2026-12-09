@@ -35,12 +35,9 @@ use openmls::prelude::*;
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_traits::signatures::Signer as _;
 use sha2::{Digest, Sha256};
-use zeroize::Zeroizing;
 
-use crate::backup::{BackedUpPin, BackupContents};
 use crate::error::{CryptoError, Result, mls};
 use crate::identity::{DeviceCertificate, UserIdentity};
-use crate::link;
 use crate::provider::RaindropProvider;
 use crate::root::RootSecret;
 use crate::store::{CachedMessage, HeldMessage, PendingIdentityChange, PinnedIdentity, Store};
@@ -60,12 +57,17 @@ const MAX_PAST_EPOCHS: usize = 2;
 
 const META_USER_ID: &str = "identity.user_id";
 const META_DEVICE_ID: &str = "identity.device_id";
-const META_IDENTITY_SECRET: &str = "identity.uik_secret";
 const META_DEVICE_KEY: &str = "identity.device_signature_public";
 const META_CERTIFICATE: &str = "identity.device_certificate";
-const META_LINK_OFFER: &str = "link.offer";
-const META_LINK_EXCHANGE_SECRET: &str = "link.exchange_secret";
-const META_LINK_CODE_SECRET: &str = "link.code_secret";
+/// Secrets older builds kept here and nothing reads any more: the account's identity secret, which is
+/// derived from the root when a device certifies itself, and the parts of an unfinished device link.
+/// Deleted on opening, so a store made by such a build does not go on holding them.
+const RETIRED_META: [&str; 4] = [
+    "identity.uik_secret",
+    "link.offer",
+    "link.exchange_secret",
+    "link.code_secret",
+];
 /// Followed by the group id in hex: SHA-256 of the exact commit bytes this device's pending commit
 /// for that group was serialised to, so its echo can be told from a commit merely claiming to be it.
 const META_PENDING_COMMIT_PREFIX: &str = "pending_commit.";
@@ -94,6 +96,14 @@ pub struct DeviceIdentity {
     pub device_signature_key: Vec<u8>,
     /// [`DeviceCertificate::to_bytes`]; upload it with the device.
     pub certificate: Vec<u8>,
+}
+
+/// An identity key this person pinned, as their vault carries it from one device to the next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VaultPin {
+    pub user_id: String,
+    pub identity_key: Vec<u8>,
+    pub verified: bool,
 }
 
 /// A change to a group, waiting for the server to accept it.
@@ -156,6 +166,9 @@ impl Session {
     /// if it has one yet.
     pub fn open(path: &Path, key: &[u8; 32]) -> Result<Self> {
         let store = Store::open(path, key)?;
+        for retired in RETIRED_META {
+            store.delete_meta(retired)?;
+        }
         let provider = RaindropProvider::open(path, key)?;
         let mut session = Self {
             store,
@@ -215,12 +228,12 @@ impl Session {
 
     /// Every identity key this device has pinned, for the person's vault: trust decisions made on
     /// one device follow them to the next.
-    pub fn export_pins(&self) -> Result<Vec<BackedUpPin>> {
+    pub fn export_pins(&self) -> Result<Vec<VaultPin>> {
         Ok(self
             .store
             .pinned_identities()?
             .into_iter()
-            .map(|p: PinnedIdentity| BackedUpPin {
+            .map(|p: PinnedIdentity| VaultPin {
                 user_id: p.user_id,
                 identity_key: p.identity_key,
                 verified: p.verified,
@@ -231,7 +244,7 @@ impl Session {
     /// Takes pins from the vault. Only users this device has not met are added: a pin made here is
     /// never overwritten by one that came from somewhere else, so a vault can add trust but cannot
     /// swap a key this device already holds.
-    pub fn import_pins(&self, pins: &[BackedUpPin]) -> Result<()> {
+    pub fn import_pins(&self, pins: &[VaultPin]) -> Result<()> {
         let now = now_unix();
         for pin in pins {
             if self.store.pinned_identity(&pin.user_id)?.is_some() {
@@ -270,44 +283,6 @@ impl Session {
         self.store.pending_identity_changes()
     }
 
-    /// A new device for a user restored from their backup. Keeps the user's identity key (so peers'
-    /// safety numbers do not change) and the pins they had made; the device key is new.
-    pub fn restore_identity(&mut self, backup: &BackupContents, device_id: &str) -> Result<DeviceIdentity> {
-        let identity = UserIdentity::from_secret(&backup.user_identity_secret)?;
-        let now = now_unix();
-        for pin in &backup.pinned_identities {
-            self.store.replace_identity(&pin.user_id, &pin.identity_key, now)?;
-            if pin.verified {
-                self.store.mark_verified(&pin.user_id, &pin.identity_key)?;
-            }
-        }
-        self.install_identity(identity, &backup.user_id, device_id)
-    }
-
-    /// What goes into a backup of this user's keys.
-    pub fn backup_contents(&self) -> Result<BackupContents> {
-        let device = self.require_device()?;
-        let secret = self
-            .store
-            .get_meta(META_IDENTITY_SECRET)?
-            .ok_or_else(|| CryptoError::NotFound("identity secret".into()))?;
-        let pinned_identities = self
-            .store
-            .pinned_identities()?
-            .into_iter()
-            .map(|p: PinnedIdentity| BackedUpPin {
-                user_id: p.user_id,
-                identity_key: p.identity_key,
-                verified: p.verified,
-            })
-            .collect();
-        Ok(BackupContents {
-            user_id: device.identity.user_id.clone(),
-            user_identity_secret: secret.to_vec(),
-            pinned_identities,
-        })
-    }
-
     fn install_identity(&mut self, identity: UserIdentity, user_id: &str, device_id: &str) -> Result<DeviceIdentity> {
         if self.device.is_some() {
             return Err(CryptoError::Store("this store already holds a device identity".into()));
@@ -330,8 +305,6 @@ impl Session {
         let user_id = certificate.user_id.as_str();
         self.store.put_meta(META_USER_ID, user_id.as_bytes())?;
         self.store.put_meta(META_DEVICE_ID, certificate.device_id.as_bytes())?;
-        self.store
-            .put_meta(META_IDENTITY_SECRET, identity.secret().as_slice())?;
         self.store.put_meta(META_DEVICE_KEY, signature_public)?;
         self.store.put_meta(META_CERTIFICATE, &certificate.to_bytes()?)?;
 
@@ -390,144 +363,6 @@ impl Session {
         let mut payload = context.to_vec();
         payload.extend_from_slice(canonical);
         device.signer.sign(&payload).map_err(mls)
-    }
-
-    // ── Linking a new device ─────────────────────────────────────────────────────────────────
-
-    /// On a **new** device with no identity yet: makes its device key and an offer for one of the
-    /// user's existing devices to approve. Returns the offer (to upload), its commitment and the code
-    /// secret (both to put in the link code the user carries across; the code secret is never
-    /// uploaded). Starting again replaces an unfinished link.
-    pub fn begin_device_link(
-        &mut self,
-        user_id: &str,
-        device_id: &str,
-    ) -> Result<(
-        Vec<u8>,
-        [u8; link::COMMITMENT_LENGTH],
-        Zeroizing<[u8; link::CODE_SECRET_LENGTH]>,
-    )> {
-        if self.device.is_some() {
-            return Err(CryptoError::Store("this store already holds a device identity".into()));
-        }
-
-        let signer = SignatureKeyPair::new(CIPHERSUITE.signature_algorithm()).map_err(mls)?;
-        signer.store(self.provider.storage()).map_err(mls)?;
-        let exchange = link::new_exchange_secret();
-        let code_secret = link::new_code_secret();
-
-        let offer = link::Offer {
-            user_id: user_id.to_owned(),
-            device_id: device_id.to_owned(),
-            device_signature_key: signer.public().to_vec(),
-            exchange_key: link::exchange_public(&exchange),
-        }
-        .to_bytes()?;
-
-        self.store.put_meta(META_LINK_OFFER, &offer)?;
-        self.store.put_meta(META_LINK_EXCHANGE_SECRET, exchange.as_bytes())?;
-        self.store.put_meta(META_LINK_CODE_SECRET, code_secret.as_slice())?;
-        Ok((offer.clone(), link::commitment(&offer), code_secret))
-    }
-
-    /// On an **existing** device: checks the new device's offer against the commitment from the
-    /// link code, certifies its key, and seals this user's identity secret and pins to it and to the
-    /// link code's secret.
-    pub fn approve_device_link(
-        &self,
-        offer_bytes: &[u8],
-        expected_commitment: &[u8],
-        code_secret: &[u8],
-    ) -> Result<Vec<u8>> {
-        let device = self.require_device()?;
-
-        let actual = link::commitment(offer_bytes);
-        if expected_commitment.len() != actual.len() || !subtle_eq(expected_commitment, &actual) {
-            return Err(CryptoError::Verification(
-                "the offer does not match the link code; it may have been tampered with".into(),
-            ));
-        }
-
-        let offer = link::Offer::from_bytes(offer_bytes)?;
-        if offer.user_id != device.identity.user_id {
-            return Err(CryptoError::Verification("the offer is for a different user".into()));
-        }
-        if offer.device_signature_key.len() != 32 {
-            return Err(CryptoError::Malformed(
-                "the offered device key is not an Ed25519 key".into(),
-            ));
-        }
-
-        let secret = self
-            .store
-            .get_meta(META_IDENTITY_SECRET)?
-            .ok_or_else(|| CryptoError::NotFound("identity secret".into()))?;
-        let identity = UserIdentity::from_secret(&secret)?;
-        let certificate = identity.certify_device(
-            &offer.user_id,
-            &offer.device_id,
-            &offer.device_signature_key,
-            now_unix(),
-        )?;
-
-        let contents = link::ApprovalContents {
-            certificate: certificate.to_bytes()?,
-            user_identity_secret: secret.to_vec(),
-            pinned_identities: self.backup_contents()?.pinned_identities.clone(),
-        };
-        link::seal_approval(offer_bytes, &offer, code_secret, &contents)
-    }
-
-    /// On the **new** device: opens the approval and becomes a full device of the user.
-    pub fn complete_device_link(&mut self, approval: &[u8]) -> Result<DeviceIdentity> {
-        if self.device.is_some() {
-            return Err(CryptoError::Store("this store already holds a device identity".into()));
-        }
-
-        let offer_bytes = self
-            .store
-            .get_meta(META_LINK_OFFER)?
-            .ok_or_else(|| CryptoError::NotFound("no device link is in progress".into()))?;
-        let exchange_bytes: [u8; 32] = self
-            .store
-            .get_meta(META_LINK_EXCHANGE_SECRET)?
-            .ok_or_else(|| CryptoError::NotFound("no device link is in progress".into()))?
-            .as_slice()
-            .try_into()
-            .map_err(|_| CryptoError::Store("corrupt device link secret".into()))?;
-        let code_secret = self
-            .store
-            .get_meta(META_LINK_CODE_SECRET)?
-            .ok_or_else(|| CryptoError::NotFound("no device link is in progress".into()))?;
-        let offer = link::Offer::from_bytes(&offer_bytes)?;
-        let contents = link::open_approval(approval, &offer_bytes, &exchange_bytes.into(), &code_secret)?;
-
-        let identity = UserIdentity::from_secret(&contents.user_identity_secret)?;
-        let certificate = DeviceCertificate::from_bytes(&contents.certificate)?;
-        certificate.verify()?;
-        if certificate.user_identity_key != identity.public_key()
-            || certificate.device_signature_key != offer.device_signature_key
-            || certificate.user_id != offer.user_id
-            || certificate.device_id != offer.device_id
-        {
-            return Err(CryptoError::Verification(
-                "the approval does not match this device's offer".into(),
-            ));
-        }
-
-        let now = now_unix();
-        for pin in &contents.pinned_identities {
-            self.store.replace_identity(&pin.user_id, &pin.identity_key, now)?;
-            if pin.verified {
-                self.store.mark_verified(&pin.user_id, &pin.identity_key)?;
-            }
-        }
-
-        let installed = self.persist_identity(&identity, &certificate, &offer.device_signature_key)?;
-        self.store.delete_meta(META_LINK_OFFER)?;
-        self.store.delete_meta(META_LINK_EXCHANGE_SECRET)?;
-        self.store.delete_meta(META_LINK_CODE_SECRET)?;
-        Ok(installed)
     }
 
     fn load_device(&self) -> Result<Option<Device>> {
@@ -1235,7 +1070,7 @@ fn peek_group_id(message: &[u8]) -> Result<Option<Vec<u8>>> {
     )
 }
 
-/// Compares without an early exit, so timing says nothing about how much of a commitment matched.
+/// Compares without an early exit, so timing says nothing about how much of it matched.
 fn subtle_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
