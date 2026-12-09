@@ -20,6 +20,7 @@ pub mod pairing;
 pub mod provider;
 mod random;
 pub mod root;
+pub mod search;
 pub mod session;
 pub mod store;
 pub mod validation;

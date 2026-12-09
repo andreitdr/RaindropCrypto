@@ -26,7 +26,7 @@ debug build without it would make `cargo test` noticeably slower.
 
 ## What `cargo test` covers
 
-**`raindrop_crypto`, unit tests (40)** — one `#[cfg(test)] mod tests` per module:
+**`raindrop_crypto`, unit tests (55)** — one `#[cfg(test)] mod tests` per module:
 
 | Module | Covers |
 |---|---|
@@ -34,6 +34,7 @@ debug build without it would make `cargo test` noticeably slower.
 | `backup` | Recovery-key round trip; a wrong recovery key refused; a mistyped word caught by the BIP-39 checksum; passphrase round trip and tamper detection (a flipped header byte fails to open) |
 | `identity` | A certificate round-trips and verifies; a tampered one does not; an identity survives being reconstructed from its secret; safety numbers are symmetric and depend on the keys |
 | `link` | An offer round-trips (and a truncated one fails); only the offering device's exchange key opens an approval, and only for the exact offer it was sealed to; an approval sealed without the link code's secret does not open; the commitment changes with any part of the offer |
+| `search` | Every message that enters the cache is queued once, also when released after an identity change; a store from before search queues its cache oldest first; every word matches in any order, ignoring case and accents, newest first; typed text is never FTS syntax; matches are marked; only the channels given are searched, in every generation of their group; file names are found; an edit counts only from the same author in the same channel, also when read before its message; a deleted or edited-away word is not found, indexed yet or not; taking back an edit brings back the earlier text; neither the index nor what left it can be read from the file |
 | `store` | A wrong key is refused (`StoreLocked`); the file on disk (database and WAL) contains no SQLite header or a known plaintext marker; identity pins refuse a changed key until explicitly replaced, and record verification; messages page newest-first; groups left for a changed identity are recorded per key (a second refusal replaces the first), cleared by that key or by deleting the group, and listed with the pin |
 
 **`raindrop_crypto`, integration tests (38, `tests/session.rs`, plus one `#[ignore]`d fixture printer)** — several devices, each with its own

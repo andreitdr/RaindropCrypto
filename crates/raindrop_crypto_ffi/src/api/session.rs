@@ -8,6 +8,7 @@ use std::sync::{Mutex, MutexGuard};
 use flutter_rust_bridge::frb;
 use raindrop_crypto::backup::{self, BackedUpPin, PassphraseCost, RecoveryKey};
 use raindrop_crypto::root::RootSecret;
+use raindrop_crypto::search::{self, SearchContent};
 use raindrop_crypto::{CryptoError, Incoming, Session};
 
 /// What kind of failure a [`CryptoFailure`] is. Dart shows different things for each: a changed
@@ -195,6 +196,57 @@ impl From<raindrop_crypto::store::CachedMessage> for CachedMessage {
             epoch: m.epoch as i64,
             sent_at_unix_ms: m.sent_at_unix_ms,
             payload: m.payload,
+        }
+    }
+}
+
+/// What the client read in a message waiting to be searchable, from
+/// `CryptoSession::search_pending`.
+pub struct SearchEntry {
+    pub group_id: Vec<u8>,
+    pub message_id: String,
+    /// What it says; `None` when there is nothing in it to find (a reaction, or one the client cannot read).
+    pub text: Option<String>,
+    /// The names of the files it carries.
+    pub files: String,
+    /// Set for an edit: the message that says `text` instead.
+    pub edit_of: Option<String>,
+}
+
+impl From<SearchEntry> for search::SearchEntry {
+    fn from(e: SearchEntry) -> Self {
+        Self {
+            group_id: e.group_id,
+            message_id: e.message_id,
+            content: match (e.text, e.edit_of) {
+                (None, _) => SearchContent::Nothing,
+                (Some(text), None) => SearchContent::Message { text, files: e.files },
+                (Some(text), Some(target_message_id)) => SearchContent::Edit {
+                    target_message_id,
+                    text,
+                },
+            },
+        }
+    }
+}
+
+pub struct SearchHit {
+    pub group_id: Vec<u8>,
+    pub message_id: String,
+    pub sender_user_id: String,
+    pub sent_at_unix_ms: i64,
+    /// The part that matched, each matching word between U+0001 and U+0002.
+    pub snippet: String,
+}
+
+impl From<search::SearchHit> for SearchHit {
+    fn from(h: search::SearchHit) -> Self {
+        Self {
+            group_id: h.group_id,
+            message_id: h.message_id,
+            sender_user_id: h.sender_user_id,
+            sent_at_unix_ms: h.sent_at_unix_ms,
+            snippet: h.snippet,
         }
     }
 }
@@ -621,6 +673,37 @@ impl CryptoSession {
 
     pub fn forget_message(&self, group_id: Vec<u8>, message_id: String) -> Result<()> {
         Ok(self.session().store().delete_message(&group_id, &message_id)?)
+    }
+
+    // ── Searching ──
+
+    /// Cached messages that have not been read for searching yet. Give what is in each back to
+    /// [`Self::index_for_search`], which takes it off this list, and ask again until there are none.
+    pub fn search_pending(&self, limit: u32) -> Result<Vec<CachedMessage>> {
+        Ok(self
+            .session()
+            .store()
+            .search_pending(limit)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    pub fn index_for_search(&self, entries: Vec<SearchEntry>) -> Result<()> {
+        let entries: Vec<_> = entries.into_iter().map(Into::into).collect();
+        Ok(self.session().store().index_for_search(&entries)?)
+    }
+
+    /// The indexed messages of `channels` (each one's sixteen bytes) that have every word of `query`, or
+    /// one that starts with it, newest first.
+    pub fn search(&self, query: String, channels: Vec<Vec<u8>>, limit: u32, offset: u32) -> Result<Vec<SearchHit>> {
+        Ok(self
+            .session()
+            .store()
+            .search(&query, &channels, limit, offset)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
     }
 
     pub fn export_secret(&self, group_id: Vec<u8>, label: String, context: Vec<u8>, length: u32) -> Result<Vec<u8>> {

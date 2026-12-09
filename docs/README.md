@@ -37,7 +37,7 @@ What binds the three together is not code but byte formats: everything in
 | [Root identity, vault & pairing](root-identity.md) | The one root secret, per-server accounts derived from it, passwordless sign-in signatures, the recovery seed, the vault, the app PIN, pairing a device |
 | [Attachments](attachments.md) | Files: the per-file key, the chunked `raindrop/attachment/v1` format, the length contract with the server |
 | [Camera effects](video-effects.md) | Background blur and background replacement on a call's camera: the I420 frame boundary, the two clocks, the mask, the degradation ladder, the segmentation seam |
-| [Local store](local-store.md) | The SQLCipher database: what it holds, the tables, how it is opened |
+| [Local store](local-store.md) | The SQLCipher database: what it holds, the tables, how it is opened, the search index |
 | [Flutter bridge](flutter-bridge.md) | `raindrop_crypto_ffi`, the flat bridge types, error kinds, codegen, the version pin, the build glue |
 | [Wire contracts](wire-contracts.md) | Every byte format the client and server also read, and what has to change together |
 | [Testing & building](testing.md) | Toolchain, commands, what the tests cover |

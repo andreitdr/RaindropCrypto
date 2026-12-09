@@ -133,6 +133,7 @@ A Cargo workspace of three crates under `crates/`:
 | `pairing.rs` | Pairing a new device: `Offer`, the pairing-code `commitment`, the sealed approval carrying the root |
 | `link.rs` | Device linking: `Offer`, the link-code `commitment`, the X25519 + HKDF + XChaCha20-Poly1305 approval |
 | `store.rs` | `Store`: the SQLCipher-encrypted local database (own keys, identity pins, decrypted message cache) |
+| `search.rs` | The search index over the message cache (FTS5, in the same file): the queue the client reads from, indexing, edits, deletion, `search` |
 | `provider.rs` | `RaindropProvider`: the OpenMLS provider (RustCrypto primitives, SQLite storage in the same file) |
 | `error.rs` | `CryptoError`, the one error type |
 | `random.rs` | The single source of key material (OS CSPRNG), crate-private |

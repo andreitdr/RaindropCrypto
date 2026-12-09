@@ -43,6 +43,7 @@ The client is the only caller of the code. What it needs from the server is desc
 | `backup.rs` | `RecoveryKey`, `BackupContents`, `PassphraseCost`, seal/open. See [Key backup](key-backup.md) |
 | `link.rs` | `Offer`, `commitment`, sealing and opening the approval. See [Device linking](device-linking.md) |
 | `store.rs` | `Store`, `PinnedIdentity`, `CachedMessage`, `open_connection`. See [Local store](local-store.md) |
+| `search.rs` | The search index over the message cache: `SearchEntry`, `SearchHit`, and the `Store` methods `search_pending`, `index_for_search`, `search`. See [Local store](local-store.md#the-search-index) |
 | `provider.rs` | `RaindropProvider`, the OpenMLS provider, and `JsonCodec` for its stored values |
 | `error.rs` | `CryptoError` and the crate's `Result` |
 | `random.rs` | `bytes::<N>()`, the one place keys come from (the OS CSPRNG), crate-private |

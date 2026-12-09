@@ -38,6 +38,13 @@ Two methods drop a group and differ in what survives: `reset_group` keeps the de
 is gone). The client's `CryptoEngine.resetGroup` / `deleteGroup` map to them; see
 [Groups & messages](groups-and-messages.md#resetting-and-deleting).
 
+Searching has three calls, described in [Local store](local-store.md#the-search-index):
+`search_pending(limit)` returns the queued `CachedMessage` list, `index_for_search(entries)` takes the
+client's `SearchEntry` values (`group_id`, `message_id`, `text`, `files`, `edit_of`; `text` is `None` for
+a message with nothing to find, `edit_of` is set for an edit) and `search(query, channels, limit, offset)`
+returns `SearchHit` values (`group_id`, `message_id`, `sender_user_id`, `sent_at_unix_ms`, `snippet`). The
+client's `CryptoEngine.searchPending` / `indexForSearch` / `search` map to them.
+
 `api/attachment.rs` holds the [attachment](attachments.md) functions, also free-standing because a
 file's key is its own rather than the session's: `encrypt_attachment_file`, `decrypt_attachment_file`,
 `encrypt_attachment_bytes`, `decrypt_attachment_bytes` (async, on the bridge's thread pool, since they do
