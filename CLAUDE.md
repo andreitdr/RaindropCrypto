@@ -135,6 +135,7 @@ A Cargo workspace of three crates under `crates/`:
 | `link.rs` | Device linking: `Offer`, the link-code `commitment`, the X25519 + HKDF + XChaCha20-Poly1305 approval |
 | `store.rs` | `Store`: the SQLCipher-encrypted local database (own keys, identity pins, decrypted message cache) |
 | `search.rs` | The search index over the message cache (FTS5, in the same file): the queue the client reads from, indexing, edits, deletion, `search` |
+| `expiry.rs` | Forgetting on time: the `rd_message_expiry` table, `Store::set_message_expiry`, `forget_expired` and `forget_sent_before` (each erases message, held copy, search entry and expiry in one transaction, in batches of 500) |
 | `provider.rs` | `RaindropProvider`: the OpenMLS provider (RustCrypto primitives, SQLite storage in the same file) |
 | `error.rs` | `CryptoError`, the one error type |
 | `random.rs` | The single source of key material (OS CSPRNG), crate-private |
@@ -184,7 +185,7 @@ behaviour should be a swappable seam rather than a hard-coded branch:
 
 ## Testing
 
-`cargo test` runs 62 unit tests (store, certificates, backup, link, root, pairing, attachments, search, profiles), 29 camera-effects
+`cargo test` runs 66 unit tests (store, certificates, backup, link, root, pairing, attachments, search, profiles, expiry), 29 camera-effects
 tests in `crates/raindrop_video/tests/effects.rs` (four of them only with the segmentation model
 present) plus two in `blur.rs` over its reciprocal division, and 38 integration tests in
 `crates/raindrop_crypto/tests/session.rs`, which drive several devices, each with its own encrypted

@@ -78,8 +78,8 @@ ciphertext cannot be decrypted a second time.
 - `delete_message` and `delete_group_messages` remove plaintext when a message or its channel is deleted,
   from this table and from the held messages alike. `Session::reset_group` deliberately does **not** call
   them: a device that drops its MLS state to rejoin keeps the cache, which is the only copy of its history. With `secure_delete` on, the freed pages are
-  overwritten. Both also take the message out of the [search index](#the-search-index), in the same
-  transaction.
+  overwritten. Both also take the message out of the [search index](#the-search-index), and remove its
+  [expiry](#forgetting-on-time), in the same transaction.
 
 ### Profile keys
 
@@ -106,8 +106,25 @@ the same SQLCipher file, so held plaintext is exactly as protected as cached pla
   into `rd_messages`, in one transaction, and returns how many; `Session::accept_changed_identity` calls
   it. Rows under any other key stay.
   The messages it moves are queued for the search index, oldest first, by the trigger on `rd_messages`.
-- Nothing expires a held message. `delete_message`, `delete_group_messages` (and so `delete_group`) and
+- A held message is forgotten with the cache's rules (see [Forgetting on time](#forgetting-on-time)) and
+  otherwise stays. `delete_message`, `delete_group_messages` (and so `delete_group`) and
   deleting the store remove them; `reset_group` leaves them.
+
+### Forgetting on time
+
+Code: `expiry.rs`. A message in a channel whose messages disappear carries the time the server removes it, and
+the cache is the only copy of its plaintext on this device, so this is where it goes.
+`rd_message_expiry(group_id, message_id, expires_at PK(group_id, message_id))` holds those times in Unix
+milliseconds, with an index on `expires_at`. It is in the same SQLCipher file and is created by `Store::open`.
+
+- `set_message_expiry(group_id, message_id, expires_at_unix_ms)` records a time; recording it again replaces
+  it. It works for an update (an edit or a reaction) as well as a message.
+- `forget_expired(now_unix_ms)` erases every message whose time is at or before `now`, and returns how many.
+- `forget_sent_before(unix_ms)` erases every cached or held message sent before a time, whether or not it has an
+  expiry, and returns how many. It is for a person who wants the device to keep less, and nothing brings the
+  messages back: the server's copy is ciphertext this device can no longer open.
+- Both erase the message, its held copy, its search entry and its expiry in one transaction, in batches of 500
+  until none is left. `delete_message` and `delete_group_messages` remove expiry rows too.
 
 ### The search index
 

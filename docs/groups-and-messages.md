@@ -201,5 +201,6 @@ that copy goes with it.
   device for good (the channel was deleted, or this device was removed from it), so its cached and held
   messages go too.
 
-`Store::delete_message` and `delete_group_messages` remove plaintext alone; the bridge exposes the first
-as `forgetMessage`.
+`Store::delete_message` and `delete_group_messages` remove plaintext alone (and its expiry time); the bridge
+exposes the first as `forgetMessage`. Messages that disappear are erased by time instead, see
+[Local store](local-store.md#forgetting-on-time).

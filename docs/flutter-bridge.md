@@ -37,6 +37,11 @@ both safety numbers (`safety_number`) and pass the presented key back. `accept_c
 record of the groups the device left for that key, so the client reads `left_group_ids` before calling it.
 The client's `CryptoEngine.pendingIdentityChanges` / `acceptChangedIdentity` map to them.
 
+Forgetting on time has three calls, described in [Local store](local-store.md#forgetting-on-time):
+`set_message_expiry(group_id, message_id, expires_at_unix_ms)`, `forget_expired_messages(now_unix_ms)` and
+`forget_messages_sent_before(sent_before_unix_ms)`; the last two return how many messages they erased. The
+client's `CryptoEngine.setMessageExpiry` / `forgetExpiredMessages` / `forgetMessagesSentBefore` map to them.
+
 Two methods drop a group and differ in what survives: `reset_group` keeps the decrypted message cache
 (for a group the device will rejoin), `delete_group` clears it too (the channel or this device's membership
 is gone). The client's `CryptoEngine.resetGroup` / `deleteGroup` map to them; see

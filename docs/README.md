@@ -67,7 +67,7 @@ What binds the three together is not code but byte formats: everything in
   built but unused.
 - **What's not implemented yet:** injecting a custom `CredentialValidator` into a `Session` (see
   [Identity & trust](identity-and-trust.md#the-validator-seam)), a second ciphersuite, scheduled key
-  rotation, and message-cache retention. The full list is in [Roadmap](roadmap.md).
+  rotation, and a size cap on the message cache. The full list is in [Roadmap](roadmap.md).
 
 ## Keeping this wiki current
 

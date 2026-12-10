@@ -26,12 +26,13 @@ debug build without it would make `cargo test` noticeably slower.
 
 ## What `cargo test` covers
 
-**`raindrop_crypto`, unit tests (62)** — one `#[cfg(test)] mod tests` per module:
+**`raindrop_crypto`, unit tests (66)** — one `#[cfg(test)] mod tests` per module:
 
 | Module | Covers |
 |---|---|
 | `attachment` | Round trips at every segment boundary; the length formula inverts exactly and rejects impossible lengths; fresh key and nonce per file; a flipped byte, a truncation at a segment boundary, reordered segments, a wrong key, version or expected hash are refused; failed file operations leave no output. See [Attachments](attachments.md#tests) |
 | `backup` | Recovery-key round trip; a wrong recovery key refused; a mistyped word caught by the BIP-39 checksum; passphrase round trip and tamper detection (a flipped header byte fails to open) |
+| `expiry` | A message is forgotten once its time has come and not before, and recording a time again replaces it; a forgotten message is gone from the search index too; everything sent before a time can be forgotten; deleting a message takes its expiry with it |
 | `identity` | A certificate round-trips and verifies; a tampered one does not; an identity survives being reconstructed from its secret; safety numbers are symmetric and depend on the keys |
 | `link` | An offer round-trips (and a truncated one fails); only the offering device's exchange key opens an approval, and only for the exact offer it was sealed to; an approval sealed without the link code's secret does not open; the commitment changes with any part of the offer |
 | `profile` | Every device with the root derives the same key for a server, and different servers and the vault key get different ones; a short server key and a key of the wrong length are refused; a sealed profile opens with its key for its owner, and not as another member's, under another key or after any change (`Verification`); the store keeps the latest key and says whether it is new |

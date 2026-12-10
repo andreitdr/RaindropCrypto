@@ -52,8 +52,9 @@ server's delivery service, so encrypted text messages and encrypted calls reach 
   reporter prove what an author wrote; nothing limits that to the reporter's own view.
 - **Automatic key rotation on a schedule.** `self_update` exists and the client calls it when
   membership changes; nothing rotates on a timer or after N messages.
-- **Pruning the message cache.** `forget_message` removes one entry; there is no retention policy,
-  size cap or re-encryption of the cache.
+- **A size cap on the message cache.** Messages are forgotten on time (messages that disappear, and the
+  client's "keep messages for" setting, [Local store](local-store.md#forgetting-on-time)), but nothing limits
+  the cache's size or re-encrypts it.
 - **Streaming decryption of a message body.** Messages are whole `Vec<u8>` buffers; only files are
   streamed chunk by chunk.
 - **A C or C# binding.** The only binding is the Flutter one. The server deliberately needs none —

@@ -174,6 +174,7 @@ impl Store {
         )?;
         search::create(&mut connection)?;
         crate::profile::create(&connection)?;
+        crate::expiry::create(&connection)?;
         Ok(Self { connection })
     }
 
@@ -346,13 +347,7 @@ impl Store {
     /// what there is of it to search.
     pub fn delete_message(&self, group_id: &[u8], message_id: &str) -> Result<()> {
         let transaction = self.connection.unchecked_transaction()?;
-        for table in ["rd_messages", "rd_held_messages"] {
-            transaction.execute(
-                &format!("DELETE FROM {table} WHERE group_id = ?1 AND message_id = ?2"),
-                params![group_id, message_id],
-            )?;
-        }
-        search::forget_message(&transaction, group_id, message_id)?;
+        crate::expiry::forget(&transaction, group_id, message_id)?;
         transaction.commit()?;
         Ok(())
     }
@@ -360,7 +355,7 @@ impl Store {
     /// Removes every message of a group, cached or held.
     pub fn delete_group_messages(&self, group_id: &[u8]) -> Result<()> {
         let transaction = self.connection.unchecked_transaction()?;
-        for table in ["rd_messages", "rd_held_messages"] {
+        for table in ["rd_messages", "rd_held_messages", "rd_message_expiry"] {
             transaction.execute(&format!("DELETE FROM {table} WHERE group_id = ?1"), [group_id])?;
         }
         search::forget_group(&transaction, group_id)?;

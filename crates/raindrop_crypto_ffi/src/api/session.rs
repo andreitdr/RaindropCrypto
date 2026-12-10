@@ -686,6 +686,27 @@ impl CryptoSession {
         Ok(self.session().store().delete_message(&group_id, &message_id)?)
     }
 
+    // ── Forgetting on time ──
+
+    /// Records when a cached message, or an update, disappears (Unix milliseconds); from then on
+    /// [`Self::forget_expired_messages`] erases it.
+    pub fn set_message_expiry(&self, group_id: Vec<u8>, message_id: String, expires_at_unix_ms: i64) -> Result<()> {
+        Ok(self
+            .session()
+            .store()
+            .set_message_expiry(&group_id, &message_id, expires_at_unix_ms)?)
+    }
+
+    /// Erases every message whose time has come by `now_unix_ms`, with its search entry. Returns how many.
+    pub fn forget_expired_messages(&self, now_unix_ms: i64) -> Result<u32> {
+        Ok(self.session().store().forget_expired(now_unix_ms)?)
+    }
+
+    /// Erases every message sent before `sent_before_unix_ms`, with its search entry, for good. Returns how many.
+    pub fn forget_messages_sent_before(&self, sent_before_unix_ms: i64) -> Result<u32> {
+        Ok(self.session().store().forget_sent_before(sent_before_unix_ms)?)
+    }
+
     // ── Searching ──
 
     /// Cached messages that have not been read for searching yet. Give what is in each back to

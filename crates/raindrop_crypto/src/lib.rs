@@ -14,6 +14,7 @@
 pub mod attachment;
 pub mod backup;
 pub mod error;
+pub mod expiry;
 pub mod identity;
 pub mod link;
 pub mod pairing;
