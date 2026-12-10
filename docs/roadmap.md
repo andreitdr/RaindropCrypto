@@ -26,7 +26,9 @@ until the client drives it and the server carries it:
 | Messages | `encrypt`, `process`, `receive_message`, `remember_sent`, and the decrypted message cache that makes history readable after the epoch's keys are gone | [Groups & messages](groups-and-messages.md), [Local store](local-store.md) |
 | Call keys | `export_secret`, which the client turns into SFrame media keys for a voice channel's call | [Groups & messages](groups-and-messages.md) |
 | Root identity | `RootSecret` and the per-server account derived from it, `create_identity_from_root`, the `sign_auth_challenge` sign-in signature, `RecoveryKey` (24 BIP-39 words), `RecoverySeed` (lookup id, sealed root), the per-server sealed vault, pin export/import, the Argon2id app PIN lock, and `pairing` (offer, commitment, sealed approval). In use by the server and the client | [Root identity](root-identity.md) |
+| Profiles | A member's picture and about line, sealed on the device under a profile key derived from the root secret and the server's key (`RootSecret::profile_key`, `seal_profile`, `open_profile`, the `RDPF` blob), and the profile keys of other members kept in the store (`remember_profile_key`, `profile_key`). In use by the client | [Root identity](root-identity.md#profiles) |
 | Files | The chunked `raindrop/attachment/v1` format, per-file keys, file-to-file and in-memory paths, `ciphertext_length` as the exact contract the server enforces sizes with | [Attachments](attachments.md) |
+| Search | A search index in the local store (FTS5, secure-delete) made from the message cache: a trigger queues every cached message, the client reads and indexes them, and what is deleted or edited away is not found. `search_pending`, `index_for_search`, `search` | [Local store](local-store.md#the-search-index) |
 | Local store | SQLCipher (CommonCrypto on Apple targets, vendored OpenSSL elsewhere), holding keys, pins, OpenMLS state and the message cache | [Local store](local-store.md) |
 | Flutter bridge | `raindrop_crypto_ffi` over flutter_rust_bridge 2.13.0, flat bridge types with a `kind` enum (no `freezed`, no `build_runner`), `CryptoFailureKind` error mapping | [Flutter bridge](flutter-bridge.md) |
 | Tests | Unit tests plus multi-device integration scenarios: adds, external joins, removals, commit races, restarts, an impostor refused | [Testing & building](testing.md) |
@@ -48,8 +50,9 @@ server's delivery service, so encrypted text messages and encrypted calls reach 
   reporter prove what an author wrote; nothing limits that to the reporter's own view.
 - **Automatic key rotation on a schedule.** `self_update` exists and the client calls it when
   membership changes; nothing rotates on a timer or after N messages.
-- **Pruning the message cache.** `forget_message` removes one entry; there is no retention policy,
-  size cap or re-encryption of the cache.
+- **A size cap on the message cache.** Messages are forgotten on time (messages that disappear, and the
+  client's "keep messages for" setting, [Local store](local-store.md#forgetting-on-time)), but nothing limits
+  the cache's size or re-encrypts it.
 - **Streaming decryption of a message body.** Messages are whole `Vec<u8>` buffers; only files are
   streamed chunk by chunk.
 - **A C or C# binding.** The only binding is the Flutter one. The server deliberately needs none —

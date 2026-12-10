@@ -183,6 +183,11 @@ impl Session {
         &self.store
     }
 
+    /// Keeps `key` as `user_id`'s profile key ([`crate::profile`]); whether it is new.
+    pub fn remember_profile_key(&self, user_id: &str, key: &[u8]) -> Result<bool> {
+        self.store.remember_profile_key(user_id, key, now_unix())
+    }
+
     pub fn device(&self) -> Option<&DeviceIdentity> {
         self.device.as_ref().map(|d| &d.identity)
     }

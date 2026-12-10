@@ -25,6 +25,10 @@ The method surface mirrors `Session` one-for-one; see [Architecture overview](ar
 for what each group does. One free function sits outside `CryptoSession`: `safety_number`, `#[frb(sync)]` since it does not touch
 the store.
 
+The member profile functions are in `api/identity.rs` (`derive_profile_key`, `seal_profile`, `open_profile`,
+plain functions over bytes) and `api/session.rs` (`CryptoSession::remember_profile_key` and `profile_key`,
+which read and write the store). See [Root identity](root-identity.md#profiles).
+
 The changed-identity decision has two more calls besides `accept_changed_identity`:
 `pending_identity_changes()` returns the `PendingIdentityChange` list straight from the encrypted store, so
 it is complete after a restart (what [Identity & trust](identity-and-trust.md#pending-changes-survive-a-restart)
@@ -33,10 +37,22 @@ both safety numbers (`safety_number`) and pass the presented key back. `accept_c
 record of the groups the device left for that key, so the client reads `left_group_ids` before calling it.
 The client's `CryptoEngine.pendingIdentityChanges` / `acceptChangedIdentity` map to them.
 
+Forgetting on time has three calls, described in [Local store](local-store.md#forgetting-on-time):
+`set_message_expiry(group_id, message_id, expires_at_unix_ms)`, `forget_expired_messages(now_unix_ms)` and
+`forget_messages_sent_before(sent_before_unix_ms)`; the last two return how many messages they erased. The
+client's `CryptoEngine.setMessageExpiry` / `forgetExpiredMessages` / `forgetMessagesSentBefore` map to them.
+
 Two methods drop a group and differ in what survives: `reset_group` keeps the decrypted message cache
 (for a group the device will rejoin), `delete_group` clears it too (the channel or this device's membership
 is gone). The client's `CryptoEngine.resetGroup` / `deleteGroup` map to them; see
 [Groups & messages](groups-and-messages.md#resetting-and-deleting).
+
+Searching has three calls, described in [Local store](local-store.md#the-search-index):
+`search_pending(limit)` returns the queued `CachedMessage` list, `index_for_search(entries)` takes the
+client's `SearchEntry` values (`group_id`, `message_id`, `text`, `files`, `edit_of`; `text` is `None` for
+a message with nothing to find, `edit_of` is set for an edit) and `search(query, channels, limit, offset)`
+returns `SearchHit` values (`group_id`, `message_id`, `sender_user_id`, `sent_at_unix_ms`, `snippet`). The
+client's `CryptoEngine.searchPending` / `indexForSearch` / `search` map to them.
 
 `api/attachment.rs` holds the [attachment](attachments.md) functions, also free-standing because a
 file's key is its own rather than the session's: `encrypt_attachment_file`, `decrypt_attachment_file`,

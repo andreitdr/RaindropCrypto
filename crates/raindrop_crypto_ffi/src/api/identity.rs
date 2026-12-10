@@ -5,6 +5,7 @@
 
 use raindrop_crypto::recovery::RecoveryKey;
 use raindrop_crypto::pairing;
+use raindrop_crypto::profile;
 use raindrop_crypto::root::{self, PinCost, RecoverySeed, RootSecret};
 
 use super::session::CryptoFailure;
@@ -92,6 +93,22 @@ pub fn seal_vault(root: Vec<u8>, server_key: Vec<u8>, plaintext: Vec<u8>) -> Res
 
 pub fn open_vault(root: Vec<u8>, server_key: Vec<u8>, blob: Vec<u8>) -> Result<Vec<u8>> {
     Ok(RootSecret::from_bytes(&root)?.open_vault(&server_key, &blob)?.to_vec())
+}
+
+/// The key `root` seals its profile on the server whose identity key is `server_key` under. Every
+/// paired device derives the same one; it travels inside this person's messages to whoever reads them.
+pub fn derive_profile_key(root: Vec<u8>, server_key: Vec<u8>) -> Result<Vec<u8>> {
+    Ok(RootSecret::from_bytes(&root)?.profile_key(&server_key)?.to_vec())
+}
+
+/// Seals a profile (the client's encoding of it) as `user_id`'s, under their profile key.
+pub fn seal_profile(key: Vec<u8>, user_id: String, plaintext: Vec<u8>) -> Result<Vec<u8>> {
+    Ok(profile::seal_profile(&key, &user_id, &plaintext)?)
+}
+
+/// Opens `user_id`'s sealed profile. `Verification` when it is not theirs or not under this key.
+pub fn open_profile(key: Vec<u8>, user_id: String, blob: Vec<u8>) -> Result<Vec<u8>> {
+    Ok(profile::open_profile(&key, &user_id, &blob)?.to_vec())
 }
 
 /// Seals `plaintext` under the app PIN (Argon2id), for a device with no biometric or system lock.

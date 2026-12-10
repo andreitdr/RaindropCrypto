@@ -13,12 +13,15 @@
 
 pub mod attachment;
 pub mod error;
+pub mod expiry;
 pub mod identity;
 pub mod pairing;
+pub mod profile;
 pub mod provider;
 mod random;
 pub mod recovery;
 pub mod root;
+pub mod search;
 pub mod session;
 pub mod store;
 pub mod validation;

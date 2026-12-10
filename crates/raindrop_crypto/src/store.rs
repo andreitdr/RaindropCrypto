@@ -25,6 +25,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use zeroize::Zeroizing;
 
 use crate::error::{CryptoError, Result};
+use crate::search;
 
 /// The 32-byte key a store is encrypted with. The client keeps it in the platform keystore
 /// (`flutter_secure_storage`), never beside the file.
@@ -121,13 +122,13 @@ pub struct PendingIdentityChange {
 
 /// Raindrop's own tables in the encrypted database.
 pub struct Store {
-    connection: Connection,
+    pub(crate) connection: Connection,
 }
 
 impl Store {
     /// Opens the store at `path`, creating it on first use.
     pub fn open(path: &Path, key: &[u8; 32]) -> Result<Self> {
-        let connection = open_connection(path, key)?;
+        let mut connection = open_connection(path, key)?;
         connection.execute_batch(
             "CREATE TABLE IF NOT EXISTS rd_meta (
                  key   TEXT PRIMARY KEY,
@@ -171,6 +172,9 @@ impl Store {
                  PRIMARY KEY (group_id, user_id)
              );",
         )?;
+        search::create(&mut connection)?;
+        crate::profile::create(&connection)?;
+        crate::expiry::create(&connection)?;
         Ok(Self { connection })
     }
 
@@ -339,25 +343,23 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    /// Removes a message's plaintext — when it was deleted, or its channel was. A held copy goes too.
+    /// Removes a message's plaintext — when it was deleted, or its channel was. A held copy goes too, and
+    /// what there is of it to search.
     pub fn delete_message(&self, group_id: &[u8], message_id: &str) -> Result<()> {
-        self.connection.execute(
-            "DELETE FROM rd_messages WHERE group_id = ?1 AND message_id = ?2",
-            params![group_id, message_id],
-        )?;
-        self.connection.execute(
-            "DELETE FROM rd_held_messages WHERE group_id = ?1 AND message_id = ?2",
-            params![group_id, message_id],
-        )?;
+        let transaction = self.connection.unchecked_transaction()?;
+        crate::expiry::forget(&transaction, group_id, message_id)?;
+        transaction.commit()?;
         Ok(())
     }
 
     /// Removes every message of a group, cached or held.
     pub fn delete_group_messages(&self, group_id: &[u8]) -> Result<()> {
-        self.connection
-            .execute("DELETE FROM rd_messages WHERE group_id = ?1", [group_id])?;
-        self.connection
-            .execute("DELETE FROM rd_held_messages WHERE group_id = ?1", [group_id])?;
+        let transaction = self.connection.unchecked_transaction()?;
+        for table in ["rd_messages", "rd_held_messages", "rd_message_expiry"] {
+            transaction.execute(&format!("DELETE FROM {table} WHERE group_id = ?1"), [group_id])?;
+        }
+        search::forget_group(&transaction, group_id)?;
+        transaction.commit()?;
         self.forget_left_group(group_id)?;
         Ok(())
     }
@@ -426,7 +428,8 @@ impl Store {
             "INSERT OR IGNORE INTO rd_messages
                  (group_id, message_id, sender_user_id, sender_device_id, epoch, sent_at, payload)
              SELECT group_id, message_id, sender_user_id, sender_device_id, epoch, sent_at, payload
-             FROM rd_held_messages WHERE sender_user_id = ?1 AND sender_identity_key = ?2",
+             FROM rd_held_messages WHERE sender_user_id = ?1 AND sender_identity_key = ?2
+             ORDER BY sent_at, message_id",
             params![user_id, identity_key],
         )?;
         let released = transaction.execute(
@@ -536,7 +539,7 @@ impl Store {
         Ok(changes)
     }
 
-    fn read_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<CachedMessage> {
+    pub(crate) fn read_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<CachedMessage> {
         Ok(CachedMessage {
             group_id: row.get(0)?,
             message_id: row.get(1)?,

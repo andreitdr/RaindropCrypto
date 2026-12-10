@@ -6,7 +6,8 @@ and key live.
 
 It holds everything a device must never lose to a stolen disk or a backup of the app's data folder: its
 private keys, the MLS group state, the identity keys it has pinned for other users, the
-**decrypted message cache**, and the **held messages** waiting on a trust decision.
+**decrypted message cache**, the **held messages** waiting on a trust decision, and the
+**search index** made from the cache.
 
 ## Opening it
 
@@ -77,7 +78,14 @@ ciphertext cannot be decrypted a second time.
 - `delete_message` and `delete_group_messages` remove plaintext when a message or its channel is deleted,
   from this table and from the held messages alike. `Session::reset_group` deliberately does **not** call
   them: a device that drops its MLS state to rejoin keeps the cache, which is the only copy of its history. With `secure_delete` on, the freed pages are
-  overwritten.
+  overwritten. Both also take the message out of the [search index](#the-search-index), and remove its
+  [expiry](#forgetting-on-time), in the same transaction.
+
+### Profile keys
+
+`rd_profile_keys(user_id PK, key, learned_at)`: other members' profile keys, learned from their messages.
+`remember_profile_key` upserts and returns whether the key is new; `profile_key` reads it. See
+[Root identity](root-identity.md#profiles).
 
 ### Held messages
 
@@ -97,8 +105,75 @@ the same SQLCipher file, so held plaintext is exactly as protected as cached pla
 - `release_held_messages(user_id, identity_key)` moves every message held for that user under that key
   into `rd_messages`, in one transaction, and returns how many; `Session::accept_changed_identity` calls
   it. Rows under any other key stay.
-- Nothing expires a held message. `delete_message`, `delete_group_messages` (and so `delete_group`) and
+  The messages it moves are queued for the search index, oldest first, by the trigger on `rd_messages`.
+- A held message is forgotten with the cache's rules (see [Forgetting on time](#forgetting-on-time)) and
+  otherwise stays. `delete_message`, `delete_group_messages` (and so `delete_group`) and
   deleting the store remove them; `reset_group` leaves them.
+
+### Forgetting on time
+
+Code: `expiry.rs`. A message in a channel whose messages disappear carries the time the server removes it, and
+the cache is the only copy of its plaintext on this device, so this is where it goes.
+`rd_message_expiry(group_id, message_id, expires_at PK(group_id, message_id))` holds those times in Unix
+milliseconds, with an index on `expires_at`. It is in the same SQLCipher file and is created by `Store::open`.
+
+- `set_message_expiry(group_id, message_id, expires_at_unix_ms)` records a time; recording it again replaces
+  it. It works for an update (an edit or a reaction) as well as a message.
+- `forget_expired(now_unix_ms)` erases every message whose time is at or before `now`, and returns how many.
+- `forget_sent_before(unix_ms)` erases every cached or held message sent before a time, whether or not it has an
+  expiry, and returns how many. It is for a person who wants the device to keep less, and nothing brings the
+  messages back: the server's copy is ciphertext this device can no longer open.
+- Both erase the message, its held copy, its search entry and its expiry in one transaction, in batches of 500
+  until none is left. `delete_message` and `delete_group_messages` remove expiry rows too.
+
+### The search index
+
+Code: `search.rs`. The server cannot search messages it cannot read, so the index is here, in the same
+file and under the same key as the message cache it is made from. It is created by `search::create` when
+`Store::open` runs.
+
+| Table | Holds |
+|---|---|
+| `rd_search` | An FTS5 table with columns `text` and `files`, tokenizer `unicode61 remove_diacritics 2`, and `secure-delete` on so that what is removed is overwritten, not left in the index |
+| `rd_search_docs` | One row per indexed message: group, message id, the MLS-proven sender, the server time, and the edit that set its current text (`edit_id`, `edited_at`) |
+| `rd_search_queue` | Cached messages not read for searching yet, in the order they arrived |
+| `rd_search_edits` | The edits read so far and the message each one is for, so an edit read before its message is applied when the message arrives |
+
+**The core cannot read a payload** (it is the client's encoding). So the client reads, and the store
+makes sure it misses nothing:
+
+- An `AFTER INSERT` trigger on `rd_messages` queues every message that enters the cache, whatever path it
+  took (`put_message`, `release_held_messages`).
+- The first time a store gets the index, the existing cache is queued as well, oldest first, so a
+  message comes before its edits. Stores from before search get indexed this way.
+- `search_pending(limit)` returns queued messages (as `CachedMessage`). The client decodes them and hands
+  back `SearchEntry` values to `index_for_search`, which indexes them and takes them off the queue, all or
+  none. A `SearchEntry` is a message (text and file names), an edit (the message it is for and the new
+  text), or nothing (a reaction, or a payload the client cannot read). Who sent a message and when comes
+  from the cache, not from the client.
+- Nothing runs in the background. The client does this just before a search.
+
+**Edits.** An edit replaces a message's indexed text only if the same MLS-proven user sent both, in the
+same channel, and the edit is not older than the one already applied. The channel is the first 16 bytes
+of the group id, so any generation of the channel's group counts. An edit cannot leave a message with
+no text and no files.
+
+**Deleting.** `delete_message` and `delete_group_messages` remove the message from the index in the same
+transaction as the cache. Deleting an edit queues the message it had changed to be read again, so the
+previous text, or an earlier edit, applies. A word that was deleted or edited away is not found. Rust
+tests and the client's end-to-end test check this.
+
+**Searching.** `search(query, channels, limit, offset)`:
+
+- Every whitespace-separated word must match a word, or the start of one. Case and accents make no
+  difference.
+- Each word is quoted, so nothing typed is FTS syntax. At most 16 words are used; a query with no
+  letters or digits finds nothing.
+- Results are limited to the channels given (16-byte channel ids), newest first.
+- The snippet marks each matching word between U+0001 and U+0002 (`MATCH_START`, `MATCH_END`).
+
+**Limits.** Only messages this device has decrypted are indexed. The tokenizer does not split CJK text, so
+it matches only from the start of a token. The file name is indexed; the file's content is not.
 
 ### Groups left for a changed identity
 

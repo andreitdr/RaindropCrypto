@@ -10,7 +10,7 @@ RaindropCrypto/
   rustfmt.toml            max_width = 120
   crates/
     raindrop_crypto/      the core (plain Rust, no Flutter)
-      src/                session, identity, validation, recovery, root, pairing, store, provider, error, random
+      src/                session, identity, validation, recovery, root, profile, pairing, store, provider, error, random
       tests/session.rs    multi-device integration tests
     raindrop_crypto_ffi/  the flutter_rust_bridge layer
       src/api/            hand-written: what Dart can call
@@ -41,7 +41,10 @@ The client is the only caller of the code. What it needs from the server is desc
 | `identity.rs` | `UserIdentity`, `DeviceCertificate`, `safety_number`. See [Identity & trust](identity-and-trust.md) |
 | `validation.rs` | `CredentialValidator`, `PinnedIdentityValidator`, `certificate_of` |
 | `recovery.rs` | `RecoveryKey`, the 24 BIP-39 words. See [Root identity, vault & pairing](root-identity.md) |
+| `profile.rs` | `RootSecret::profile_key`, `seal_profile`, `open_profile`, and the `Store` methods `remember_profile_key` and `profile_key`. See [Root identity](root-identity.md#profiles) |
 | `store.rs` | `Store`, `PinnedIdentity`, `CachedMessage`, `open_connection`. See [Local store](local-store.md) |
+| `search.rs` | The search index over the message cache: `SearchEntry`, `SearchHit`, and the `Store` methods `search_pending`, `index_for_search`, `search`. See [Local store](local-store.md#the-search-index) |
+| `expiry.rs` | Forgetting on time: `Store::set_message_expiry`, `forget_expired`, `forget_sent_before`. See [Local store](local-store.md#forgetting-on-time) |
 | `provider.rs` | `RaindropProvider`, the OpenMLS provider, and `JsonCodec` for its stored values |
 | `error.rs` | `CryptoError` and the crate's `Result` |
 | `random.rs` | `bytes::<N>()`, the one place keys come from (the OS CSPRNG), crate-private |

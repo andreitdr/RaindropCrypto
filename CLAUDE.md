@@ -130,8 +130,11 @@ A Cargo workspace of three crates under `crates/`:
 | `attachment.rs` | Files: the per-file key and the chunked `raindrop/attachment/v1` format (XChaCha20-Poly1305 STREAM), whose length formula the server relies on |
 | `recovery.rs` | `RecoveryKey`, the 24 BIP-39 words |
 | `root.rs` | `RootSecret` and the per-server account derived from it, `RecoverySeed`, the sealed root and vault, the app PIN lock |
+| `profile.rs` | Member profiles: `RootSecret::profile_key`, `seal_profile` / `open_profile` (the `RDPF` blob), and the `Store` table of other members' profile keys |
 | `pairing.rs` | Pairing a new device: `Offer`, the pairing-code `commitment`, the sealed approval carrying the root |
 | `store.rs` | `Store`: the SQLCipher-encrypted local database (own keys, identity pins, decrypted message cache) |
+| `search.rs` | The search index over the message cache (FTS5, in the same file): the queue the client reads from, indexing, edits, deletion, `search` |
+| `expiry.rs` | Forgetting on time: the `rd_message_expiry` table, `Store::set_message_expiry`, `forget_expired` and `forget_sent_before` (each erases message, held copy, search entry and expiry in one transaction, in batches of 500) |
 | `provider.rs` | `RaindropProvider`: the OpenMLS provider (RustCrypto primitives, SQLite storage in the same file) |
 | `error.rs` | `CryptoError`, the one error type |
 | `random.rs` | The single source of key material (OS CSPRNG), crate-private |
@@ -159,7 +162,7 @@ Full reference: [`docs/architecture-overview.md`](docs/architecture-overview.md)
 - **All randomness goes through `random::bytes`**, so every key comes from one place.
 - **Formats are versioned and domain-separated.** Each has a version byte and, where signed or hashed,
   a context string (`raindrop/device-certificate/v1\n`, `raindrop/session-binding/v1\n`,
-  `raindrop/device-pairing/v2\n`, `raindrop/attachment/v1\n`). A new version is a new context, not a change to the old one.
+  `raindrop/device-pairing/v2\n`, `raindrop/attachment/v1\n`, `raindrop/root/profile-key/v1\n`). A new version is a new context, not a change to the old one.
 - **Errors are coarse on purpose.** `CryptoError` variants say *what kind* of failure it was; the detail
   string is for logs and is never parsed. The bridge maps them to `CryptoFailureKind`, which the Dart
   side branches on.
@@ -181,7 +184,7 @@ behaviour should be a swappable seam rather than a hard-coded branch:
 
 ## Testing
 
-`cargo test` runs 32 unit tests (store, certificates, recovery, root, pairing, attachments), 29 camera-effects
+`cargo test` runs 58 unit tests (store, certificates, recovery, root, pairing, attachments, search, profiles, expiry), 29 camera-effects
 tests in `crates/raindrop_video/tests/effects.rs` (four of them only with the segmentation model
 present) plus two in `blur.rs` over its reciprocal division, and 36 integration tests (one of them ignored) in
 `crates/raindrop_crypto/tests/session.rs`, which drive several devices, each with its own encrypted
