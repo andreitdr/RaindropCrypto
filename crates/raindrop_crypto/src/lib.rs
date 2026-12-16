@@ -12,6 +12,7 @@
 //! Nothing here touches the network; see the `session` module docs for how commits flow.
 
 pub mod attachment;
+pub mod authority;
 pub mod error;
 pub mod expiry;
 pub mod identity;

@@ -24,10 +24,10 @@ version: u8 = 1 | user_id | device_id | device_signature_key | user_identity_key
 ```
 
 Every non-fixed field is length-prefixed: `u16` big-endian length, then that many bytes. A field longer than
-65,535 bytes cannot be encoded: `to_bytes` (and `certify_device`, and `Offer::to_bytes` for pairing) return `Malformed` rather than truncating the length. `user_id` and
-`device_id` are UTF-8 text — UUIDs in practice, but the *exact text the client wrote* is what is signed
-and what the server compares, never a re-formatted `Guid`, because re-formatting (case, hyphenation)
-would break the signature. `signature` is Ed25519 by `user_identity_key` over everything up to
+65,535 bytes cannot be encoded: `to_bytes` (and `Offer::to_bytes` for pairing) returns `Malformed` rather than truncating the length. `user_id` and
+`device_id` are UTF-8 text: UUIDs in canonical form only (36 characters, lower-case hex, hyphens at 8, 13,
+18 and 23). `certify_device` makes and `verify` accepts no other spelling, since identity keys are pinned by
+the exact text. That text is what is signed, never a re-formatted `Guid`. `signature` is Ed25519 by `user_identity_key` over everything up to
 `created_at_unix`, prefixed with the context string `"raindrop/device-certificate/v1\n"` and the version
 byte. The server's `DeviceCertificate.Parse` enforces the same length prefixes and the same 1024-byte
 ceiling as an obviously-malformed-input guard, and checks the two key fields are 32 bytes (Ed25519).
@@ -54,6 +54,59 @@ identity key, exactly as it publishes it in `GetServerInfo`, and its own nonce
 change to either side fails there; regenerate the fixture when the format changes on purpose.
 
 **If this changes:** update `session.rs`, the server's verifier, and both docs.
+
+## Recovery authority and identity-replacement signature
+
+`authority.rs`, parsed on the server by `RaindropServer/E2ee/IdentityReplacement.cs`. The server stores a
+**recovery authority** per account: its Ed25519 public key, a sealed copy of the private half and the
+lookup id they are fetched by. It checks the public key and the lengths and never opens the sealed blob.
+
+```text
+sealed authority:  "RDRA" | version: u8 = 1 | sender_key: 32 | nonce: 24 | ciphertext of the 32-byte seed
+lookup id:         32 lowercase hex characters, HKDF(recovery seed, "raindrop/recovery/authority-lookup/v1\n" | server_key)
+```
+
+The words make the X25519 recipient with HKDF context `"raindrop/recovery/authority/v1\n"`; the blob is
+sealed with `"raindrop/recovery/authority-seal/v1\n"` ([layout](root-identity.md#replacing-the-identity)).
+
+An identity replacement is signed by the authority's Ed25519 key over:
+
+```text
+"raindrop/identity-replacement/v1\n"
+| len: u16 (be) | server_key          | len | user_id (UTF-8)
+| len | nonce                         | len | SHA-256(certificate)
+| len | next lookup_id (UTF-8)        | len | next public_key
+| len | SHA-256(next sealed_key)
+```
+
+Every field is length-prefixed with a `u16` big-endian length, the context is not. `server_key` is the
+server's identity key as `GetServerInfo` publishes it, `nonce` the one the server issued for this sign-in,
+`certificate` the new device's certificate (which carries the new identity key), and `next` the authority
+that takes over, sealed for the new words. The server builds the same bytes from its own values and
+verifies strictly (`Replacement::verify`). The server's test suite checks a fixture this crate writes
+(the ignored test `print_replacement_fixture` in `tests/session.rs` →
+`RaindropServer.Tests/Fixtures/identity_replacement.hex`): `authority_key: 32 | certificate_len: u16 |
+certificate | nonce: 32 | lookup_id: 32 | next_key: 32 | sealed_len: u16 | sealed | signature: 64`, for the
+server key `0x04` followed by 64 bytes of `7`. Regenerate it when the format changes on purpose:
+`cargo test -- --ignored print_replacement_fixture --nocapture`.
+
+Putting an authority for new words in the current one's place (`Rotation`, `RecoveryKey::sign_rotation`;
+`RotateRecoveryAuthority`) is signed by the **current** authority's key over the same kind of layout under
+the context `"raindrop/recovery-authority-rotation/v1\n"`, each field after a `u16` big-endian length:
+
+```text
+| len | server_key | len | user_id (UTF-8) | len | current public_key
+| len | next lookup_id (UTF-8) | len | next public_key | len | SHA-256(next sealed_key)
+```
+
+There is no nonce: the signature names the random authority it retires, which is gone once the server
+has acted, so it is good once. Its fixture is the ignored test `print_rotation_fixture` in `tests/session.rs` →
+`RaindropServer.Tests/Fixtures/authority_rotation.hex` (`authority_key: 32 | lookup_id: 32 | next_key: 32 |
+sealed_len: u16 | sealed | signature: 64`, same server key and account as above).
+
+**If this changes:** `authority.rs`, `RaindropServer/E2ee/IdentityReplacement.cs`, the fixtures, the
+client's `recovery_authority.dart` and `identity_replacer.dart`, and a new context string rather than an
+edit to the old one.
 
 ## Sealed root, vault and pairing blobs
 

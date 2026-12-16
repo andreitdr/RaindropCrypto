@@ -29,6 +29,17 @@ The member profile functions are in `api/identity.rs` (`derive_profile_key`, `se
 plain functions over bytes) and `api/session.rs` (`CryptoSession::remember_profile_key` and `profile_key`,
 which read and write the store). See [Root identity](root-identity.md#profiles).
 
+The identity replacement ([Root identity](root-identity.md#replacing-the-identity)) has two parts. In
+`api/identity.rs`, plain functions: `recovery_recipient_from_words`, `recovery_authority_lookup_id`,
+`new_recovery_authority`, `sign_identity_replacement` (the words, the authority the server holds and
+the new identity's fields in; the Ed25519 signature out; `BackupLocked` for words that do not open it)
+and `sign_authority_rotation` (the current words, the authority the server holds, the server key, the
+account id and the next authority in; the signature out),
+with `NewRecovery` gaining `recipient` and a flat `RecoveryAuthority { lookup_id, public_key, sealed_key }`.
+In `api/session.rs`, on `CryptoSession`: `stage_identity_from_root_for`, `staged_identity`,
+`sign_auth_challenge_staged`, `commit_staged_identity`, `discard_staged_identity` and
+`retired_members`.
+
 The changed-identity decision has two more calls besides `accept_changed_identity`:
 `pending_identity_changes()` returns the `PendingIdentityChange` list straight from the encrypted store, so
 it is complete after a restart (what [Identity & trust](identity-and-trust.md#pending-changes-survive-a-restart)

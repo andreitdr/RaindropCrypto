@@ -3,6 +3,7 @@
 //! this belongs to a server's [`super::session::CryptoSession`]; Dart keeps the secrets in the
 //! platform's secure storage and passes them in.
 
+use raindrop_crypto::authority::{self, RecoveryRecipient};
 use raindrop_crypto::recovery::RecoveryKey;
 use raindrop_crypto::pairing;
 use raindrop_crypto::profile;
@@ -19,10 +20,30 @@ pub struct DerivedAccount {
     pub identity_key: Vec<u8>,
 }
 
-/// A new recovery key: the 24 words to show the person once, and the seed the device keeps.
+/// A new recovery key: the 24 words to show the person once, and what the device keeps of them.
 pub struct NewRecovery {
     pub words: String,
     pub seed: Vec<u8>,
+    /// Seals recovery authorities for these words; cannot open them.
+    pub recipient: Vec<u8>,
+}
+
+/// A person's recovery authority on one server: what the server checks an identity replacement
+/// against. Only the recovery words open `sealed_key`.
+pub struct RecoveryAuthority {
+    pub lookup_id: String,
+    pub public_key: Vec<u8>,
+    pub sealed_key: Vec<u8>,
+}
+
+impl From<authority::RecoveryAuthority> for RecoveryAuthority {
+    fn from(a: authority::RecoveryAuthority) -> Self {
+        Self {
+            lookup_id: a.lookup_id,
+            public_key: a.public_key.to_vec(),
+            sealed_key: a.sealed_key,
+        }
+    }
 }
 
 /// A new device's pairing offer (hand it to the relay), the commitment and code secret for the
@@ -60,6 +81,7 @@ pub fn new_recovery_key() -> NewRecovery {
     NewRecovery {
         words: key.to_words(),
         seed: RecoverySeed::from_recovery_key(&key).as_bytes().to_vec(),
+        recipient: key.recipient().as_bytes().to_vec(),
     }
 }
 
@@ -68,6 +90,84 @@ pub fn recovery_seed_from_words(words: String) -> Result<Vec<u8>> {
     Ok(RecoverySeed::from_recovery_key(&RecoveryKey::from_words(&words)?)
         .as_bytes()
         .to_vec())
+}
+
+/// What a device keeps so it can seal recovery authorities for the words the person typed.
+pub fn recovery_recipient_from_words(words: String) -> Result<Vec<u8>> {
+    Ok(RecoveryKey::from_words(&words)?.recipient().as_bytes().to_vec())
+}
+
+/// The name the recovery authority is stored under on one server.
+pub fn recovery_authority_lookup_id(seed: Vec<u8>, server_key: Vec<u8>) -> Result<String> {
+    Ok(RecoverySeed::from_bytes(&seed)?.authority_lookup_id(&server_key)?)
+}
+
+/// Makes `user_id`'s recovery authority for one server. Its private half exists only sealed.
+pub fn new_recovery_authority(
+    recipient: Vec<u8>,
+    seed: Vec<u8>,
+    server_key: Vec<u8>,
+    user_id: String,
+) -> Result<RecoveryAuthority> {
+    Ok(RecoveryRecipient::from_bytes(&recipient)?
+        .new_authority(&RecoverySeed::from_bytes(&seed)?, &server_key, &user_id)?
+        .into())
+}
+
+/// Opens `current`, the authority the server holds, with the recovery words and signs an identity replacement.
+/// `BackupLocked` when the words are not the ones it was sealed for.
+pub fn sign_identity_replacement(
+    words: String,
+    current: RecoveryAuthority,
+    server_key: Vec<u8>,
+    user_id: String,
+    nonce: Vec<u8>,
+    certificate: Vec<u8>,
+    next: RecoveryAuthority,
+) -> Result<Vec<u8>> {
+    let next = to_core(next)?;
+    Ok(RecoveryKey::from_words(&words)?.sign_replacement(
+        &current.public_key,
+        &current.sealed_key,
+        &authority::Replacement {
+            server_key: &server_key,
+            user_id: &user_id,
+            nonce: &nonce,
+            certificate: &certificate,
+            next: &next,
+        },
+    )?)
+}
+
+/// Opens `current`, the authority the server holds, with the recovery words and signs `next`, made for new words,
+/// taking its place. `BackupLocked` when the words are not the ones it was sealed for.
+pub fn sign_authority_rotation(
+    words: String,
+    current: RecoveryAuthority,
+    server_key: Vec<u8>,
+    user_id: String,
+    next: RecoveryAuthority,
+) -> Result<Vec<u8>> {
+    Ok(RecoveryKey::from_words(&words)?.sign_rotation(
+        &current.sealed_key,
+        &authority::Rotation {
+            server_key: &server_key,
+            user_id: &user_id,
+            current_key: &current.public_key,
+            next: &to_core(next)?,
+        },
+    )?)
+}
+
+fn to_core(a: RecoveryAuthority) -> Result<authority::RecoveryAuthority> {
+    Ok(authority::RecoveryAuthority {
+        lookup_id: a.lookup_id,
+        public_key: a
+            .public_key
+            .try_into()
+            .map_err(|_| raindrop_crypto::CryptoError::Malformed("an authority key is 32 bytes".into()))?,
+        sealed_key: a.sealed_key,
+    })
 }
 
 /// The name the sealed root is stored under on one server.

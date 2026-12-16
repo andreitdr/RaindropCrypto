@@ -199,6 +199,38 @@ impl Store {
         Ok(())
     }
 
+    /// Writes and deletes several values at once: all of it happens, or none.
+    pub fn swap_meta(&self, put: &[(&str, &[u8])], delete: &[&str]) -> Result<()> {
+        let transaction = self.connection.unchecked_transaction()?;
+        for (key, value) in put {
+            self.put_meta(key, value)?;
+        }
+        for key in delete {
+            self.delete_meta(key)?;
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Every MLS group this device holds. OpenMLS has no call that lists them, but its tables are in
+    /// this same file, keyed by the group id as [`crate::provider::JsonCodec`] writes it.
+    pub(crate) fn mls_groups(&self) -> Result<Vec<openmls::group::GroupId>> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT DISTINCT group_id FROM openmls_group_data")?;
+        let rows = statement.query_map([], |row| row.get::<_, Vec<u8>>(0))?;
+        rows.map(|row| {
+            serde_json::from_slice(&row?).map_err(|e| CryptoError::Store(format!("an MLS group id: {e}")))
+        })
+        .collect()
+    }
+
+    /// Forgets the key packages this device made: they carry its certificate.
+    pub(crate) fn delete_mls_key_packages(&self) -> Result<()> {
+        self.connection.execute("DELETE FROM openmls_key_packages", [])?;
+        Ok(())
+    }
+
     pub fn delete_meta(&self, key: &str) -> Result<()> {
         self.connection.execute("DELETE FROM rd_meta WHERE key = ?1", [key])?;
         Ok(())

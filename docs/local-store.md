@@ -50,7 +50,11 @@ Raindrop's own tables, so a column added to an existing table would need a guard
 | `identity.device_id` | This device's id |
 | `identity.device_signature_public` | The device signature public key (its private half is in the MLS storage) |
 | `identity.device_certificate` | The certificate bytes |
+| `staged.device_signature_public`, `staged.device_certificate` | The identity that will take this one's place once the server accepts it; deleted on commit or discard (`stage_identity_from_root_for`) |
 | `pending_commit.<group id in hex>` | SHA-256 of the exact bytes of this device's pending commit for that group, while it is pending. Written by `add_members`, `remove_members` and `self_update`; deleted on merge, discard, `reset_group`, `delete_group`, and when another member's commit takes the epoch. See [Groups & messages](groups-and-messages.md#commits-and-epochs) |
+
+`swap_meta(put, delete)` writes and deletes several keys in one transaction: all of it happens or none.
+Committing a staged identity uses it to switch the four `identity.*` keys at once.
 
 `Session::open` deletes the keys older builds kept here and nothing reads any more: `identity.uik_secret`
 (the account's identity secret, now derived from the root secret when a device certifies itself, and not

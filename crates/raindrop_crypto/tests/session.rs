@@ -6,6 +6,17 @@ use tempfile::TempDir;
 
 const CHANNEL: &[u8] = b"channel-0000-0001";
 
+const ALICE: &str = "a11ce000-0000-4000-8000-000000000001";
+const BOB: &str = "b0b00000-0000-4000-8000-000000000002";
+const CAROL: &str = "ca401000-0000-4000-8000-000000000003";
+
+const ALICE_LAPTOP: &str = "a11ce000-0000-4000-8000-0000000000d1";
+const BOB_PHONE: &str = "b0b00000-0000-4000-8000-0000000000d2";
+const BOB_NEW_PHONE: &str = "b0b00000-0000-4000-8000-0000000000d3";
+const CAROL_DESKTOP: &str = "ca401000-0000-4000-8000-0000000000d4";
+const PHONE: &str = "d0000000-0000-4000-8000-0000000000d5";
+const LAPTOP: &str = "d0000000-0000-4000-8000-0000000000d6";
+
 struct Device {
     _dir: TempDir,
     path: std::path::PathBuf,
@@ -58,8 +69,8 @@ impl Device {
 
 /// Alice creates the channel's group and adds Bob, the way a first member invites a second.
 fn alice_and_bob() -> (Device, Device) {
-    let alice = Device::new("alice", "alice-laptop", 1);
-    let bob = Device::new("bob", "bob-phone", 2);
+    let alice = Device::new(ALICE, ALICE_LAPTOP, 1);
+    let bob = Device::new(BOB, BOB_PHONE, 2);
 
     alice.session.create_group(CHANNEL).unwrap();
     let pending = alice.session.add_members(CHANNEL, &[bob.key_package()]).unwrap();
@@ -109,7 +120,7 @@ fn two_devices_exchange_messages() {
         .map(|m| (m.user_id.as_str(), m.device_id.as_str()))
         .collect();
     who.sort();
-    assert_eq!(who, [("alice", "alice-laptop"), ("bob", "bob-phone")]);
+    assert_eq!(who, [(ALICE, ALICE_LAPTOP), (BOB, BOB_PHONE)]);
 }
 
 #[test]
@@ -122,8 +133,8 @@ fn a_message_is_decrypted_once_then_served_from_the_cache() {
     assert_eq!(receive(&bob, "m1", &hello), "only once");
     let cached = bob.session.store().messages(CHANNEL, None, 10).unwrap();
     assert_eq!(cached.len(), 1);
-    assert_eq!(cached[0].sender_user_id, "alice");
-    assert_eq!(cached[0].sender_device_id, "alice-laptop");
+    assert_eq!(cached[0].sender_user_id, ALICE);
+    assert_eq!(cached[0].sender_device_id, ALICE_LAPTOP);
 }
 
 #[test]
@@ -133,7 +144,7 @@ fn state_and_plaintext_survive_a_restart() {
     assert_eq!(receive(&bob, "m1", &first), "before restart");
 
     bob.reopen();
-    assert_eq!(bob.session.device().unwrap().device_id, "bob-phone");
+    assert_eq!(bob.session.device().unwrap().device_id, BOB_PHONE);
     assert_eq!(
         bob.session.store().message(CHANNEL, "m1").unwrap().unwrap().payload,
         b"before restart"
@@ -168,7 +179,7 @@ fn every_member_derives_the_same_media_key_and_it_rotates() {
 #[test]
 fn a_device_joins_by_itself_from_the_published_group_info() {
     let (alice, bob) = alice_and_bob();
-    let carol = Device::new("carol", "carol-desktop", 3);
+    let carol = Device::new(CAROL, CAROL_DESKTOP, 3);
 
     let group_info = alice.session.group_info(CHANNEL).unwrap();
     let (group_id, pending) = carol
@@ -201,17 +212,17 @@ fn a_device_joins_by_itself_from_the_published_group_info() {
 #[test]
 fn an_external_join_that_fails_validation_leaves_no_group_behind() {
     let (alice, _bob) = alice_and_bob();
-    let carol = Device::new("carol", "carol-desktop", 3);
+    let carol = Device::new(CAROL, CAROL_DESKTOP, 3);
     // Carol already pinned a different identity key for Bob, so Bob's device in the group is refused.
     carol
         .session
         .store()
-        .pin_identity("bob", &[7; 32], 0)
+        .pin_identity(BOB, &[7; 32], 0)
         .unwrap();
 
     let group_info = alice.session.group_info(CHANNEL).unwrap();
     let result = carol.session.join_by_external_commit(CHANNEL, &group_info);
-    assert!(matches!(result, Err(CryptoError::IdentityChanged { ref user_id, .. }) if user_id == "bob"));
+    assert!(matches!(result, Err(CryptoError::IdentityChanged { ref user_id, .. }) if user_id == BOB));
     assert!(
         !carol.session.has_group(CHANNEL).unwrap(),
         "an unvalidated group must not stay in storage"
@@ -222,7 +233,7 @@ fn an_external_join_that_fails_validation_leaves_no_group_behind() {
 #[test]
 fn an_external_join_refuses_a_group_info_for_another_group() {
     let (alice, _bob) = alice_and_bob();
-    let carol = Device::new("carol", "carol-desktop", 3);
+    let carol = Device::new(CAROL, CAROL_DESKTOP, 3);
 
     let group_info = alice.session.group_info(CHANNEL).unwrap();
     let other: &[u8] = b"channel-0000-0002";
@@ -253,7 +264,7 @@ fn a_removed_device_cannot_read_what_follows() {
         .members(CHANNEL)
         .unwrap()
         .into_iter()
-        .find(|m| m.user_id == "bob")
+        .find(|m| m.user_id == BOB)
         .unwrap()
         .leaf_index;
 
@@ -273,9 +284,9 @@ fn an_impostor_with_a_different_identity_key_is_refused() {
 
     // Somebody (a malicious server, say) mints a device claiming to be Bob, but cannot sign it with
     // Bob's real identity key. Alice pinned Bob's key when he joined, so she refuses it.
-    let impostor = Device::new("bob", "bob-new-phone", 9);
+    let impostor = Device::new(BOB, BOB_NEW_PHONE, 9);
     let result = alice.session.add_members(CHANNEL, &[impostor.key_package()]);
-    assert!(matches!(result, Err(CryptoError::IdentityChanged { ref user_id, .. }) if user_id == "bob"));
+    assert!(matches!(result, Err(CryptoError::IdentityChanged { ref user_id, .. }) if user_id == BOB));
 }
 
 /// Alice and Bob in a group, with Alice's pin for Bob no longer matching the identity key his device
@@ -283,12 +294,12 @@ fn an_impostor_with_a_different_identity_key_is_refused() {
 fn alice_with_a_stale_pin_for_bob() -> (Device, Device, Vec<u8>) {
     let (alice, bob) = alice_and_bob();
     let bob_key = bob.session.device().unwrap().user_identity_key.clone();
-    alice.session.store().replace_identity("bob", &[9; 32], 0).unwrap();
+    alice.session.store().replace_identity(BOB, &[9; 32], 0).unwrap();
     (alice, bob, bob_key)
 }
 
 fn is_bob_changed<T>(result: &raindrop_crypto::Result<T>) -> bool {
-    matches!(result, Err(CryptoError::IdentityChanged { user_id, .. }) if user_id == "bob")
+    matches!(result, Err(CryptoError::IdentityChanged { user_id, .. }) if user_id == BOB)
 }
 
 #[test]
@@ -302,12 +313,12 @@ fn a_message_from_a_changed_identity_is_held_until_the_key_is_accepted() {
     let held = alice.session.store().held_messages(CHANNEL).unwrap();
     assert_eq!(held.len(), 1);
     assert_eq!(held[0].message.payload, b"after the reinstall");
-    assert_eq!(held[0].message.sender_device_id, "bob-phone");
+    assert_eq!(held[0].message.sender_device_id, BOB_PHONE);
     assert_eq!(held[0].sender_identity_key, bob_key);
     // Asked for again, it is still a trust decision, not an undecryptable message.
     assert!(is_bob_changed(&alice.session.receive_message("m1", 0, &message)));
 
-    assert_eq!(alice.session.accept_changed_identity("bob", &bob_key).unwrap(), 1);
+    assert_eq!(alice.session.accept_changed_identity(BOB, &bob_key).unwrap(), 1);
     let cached = alice.session.store().messages(CHANNEL, None, 10).unwrap();
     assert_eq!(cached.len(), 1);
     assert_eq!(cached[0].message_id, "m1");
@@ -326,7 +337,7 @@ fn a_held_message_stays_held_while_the_change_is_not_accepted() {
     assert!(is_bob_changed(&alice.session.receive_message("m1", 0, &message)));
 
     // Accepting some other key for Bob releases nothing held under his real one.
-    assert_eq!(alice.session.accept_changed_identity("bob", &[8; 32]).unwrap(), 0);
+    assert_eq!(alice.session.accept_changed_identity(BOB, &[8; 32]).unwrap(), 0);
     alice.reopen();
     assert!(alice.session.store().messages(CHANNEL, None, 10).unwrap().is_empty());
     assert_eq!(alice.session.store().held_messages(CHANNEL).unwrap().len(), 1);
@@ -369,13 +380,13 @@ fn resetting_a_group_keeps_its_held_messages() {
     assert_eq!(held[0].message.payload, b"held then reset");
     // Still a trust decision, and accepting the key releases it into the cache.
     assert!(is_bob_changed(&alice.session.receive_message("m1", 0, &message)));
-    assert_eq!(alice.session.accept_changed_identity("bob", &bob_key).unwrap(), 1);
+    assert_eq!(alice.session.accept_changed_identity(BOB, &bob_key).unwrap(), 1);
     assert_eq!(alice.session.store().messages(CHANNEL, None, 10).unwrap().len(), 1);
 }
 
 #[test]
 fn resetting_a_group_that_is_not_held_does_nothing() {
-    let alice = Device::new("alice", "alice-laptop", 1);
+    let alice = Device::new(ALICE, ALICE_LAPTOP, 1);
     alice.session.reset_group(CHANNEL).unwrap();
     alice.session.create_group(CHANNEL).unwrap();
     alice.session.reset_group(CHANNEL).unwrap();
@@ -436,7 +447,7 @@ fn a_commit_from_a_changed_identity_takes_the_device_out_of_the_group() {
     let hello = send(&bob, "m1", "before the change");
     assert_eq!(receive(&alice, "m1", &hello), "before the change");
     let bob_key = bob.session.device().unwrap().user_identity_key.clone();
-    alice.session.store().replace_identity("bob", &[9; 32], 0).unwrap();
+    alice.session.store().replace_identity(BOB, &[9; 32], 0).unwrap();
 
     // A commit of Alice's own is pending when Bob's arrives.
     alice.session.self_update(CHANNEL).unwrap();
@@ -461,7 +472,7 @@ fn a_commit_from_a_changed_identity_takes_the_device_out_of_the_group() {
     assert!(is_bob_changed(&alice.session.join_by_external_commit(CHANNEL, &group_info)));
     assert!(!alice.session.has_group(CHANNEL).unwrap());
 
-    alice.session.accept_changed_identity("bob", &bob_key).unwrap();
+    alice.session.accept_changed_identity(BOB, &bob_key).unwrap();
     let (_, rejoin) = alice.session.join_by_external_commit(CHANNEL, &group_info).unwrap();
     alice.session.merge_pending_commit(CHANNEL).unwrap();
     bob.session.process(&rejoin.commit).unwrap();
@@ -482,7 +493,7 @@ fn the_refusal_carries_the_key_that_was_presented_and_the_one_pinned() {
                 pinned_key,
                 presented_key,
             }) => {
-                assert_eq!(user_id, "bob");
+                assert_eq!(user_id, BOB);
                 assert_eq!(pinned_key, vec![9; 32]);
                 assert_eq!(presented_key, bob_key);
             }
@@ -491,7 +502,7 @@ fn the_refusal_carries_the_key_that_was_presented_and_the_one_pinned() {
     }
 
     // A refused key package says the same.
-    let impostor = Device::new("bob", "bob-new-phone", 9);
+    let impostor = Device::new(BOB, BOB_NEW_PHONE, 9);
     let impostor_key = impostor.session.device().unwrap().user_identity_key.clone();
     match alice.session.add_members(CHANNEL, &[impostor.key_package()]) {
         Err(CryptoError::IdentityChanged {
@@ -523,7 +534,7 @@ fn accepting_the_presented_key_from_the_refusal_releases_the_held_message() {
 
     assert_eq!(alice.session.accept_changed_identity(&user_id, &presented_key).unwrap(), 1);
     assert_eq!(receive(&alice, "m1", &message), "after the reinstall");
-    assert_eq!(alice.session.store().pinned_identity("bob").unwrap().unwrap().identity_key, bob_key);
+    assert_eq!(alice.session.store().pinned_identity(BOB).unwrap().unwrap().identity_key, bob_key);
 }
 
 #[test]
@@ -546,7 +557,7 @@ fn pending_identity_changes_list_held_messages_and_left_groups_across_a_restart(
     // Held messages alone: one entry, nothing left yet.
     let pending = alice.session.pending_identity_changes().unwrap();
     assert_eq!(pending.len(), 1);
-    assert_eq!(pending[0].user_id, "bob");
+    assert_eq!(pending[0].user_id, BOB);
     assert_eq!(pending[0].pinned_key.as_deref(), Some(&[9u8; 32][..]));
     assert_eq!(pending[0].presented_key, bob_key);
     assert_eq!(pending[0].held_messages, 2);
@@ -569,12 +580,12 @@ fn pending_identity_changes_list_held_messages_and_left_groups_across_a_restart(
     assert_eq!(after[0].left_group_ids, vec![CHANNEL.to_vec()]);
 
     // Accepting some other key changes none of it.
-    alice.session.accept_changed_identity("bob", &[8; 32]).unwrap();
+    alice.session.accept_changed_identity(BOB, &[8; 32]).unwrap();
     assert_eq!(alice.session.pending_identity_changes().unwrap().len(), 1);
-    alice.session.store().replace_identity("bob", &[9; 32], 0).unwrap();
+    alice.session.store().replace_identity(BOB, &[9; 32], 0).unwrap();
 
     // Accepting the presented key clears it, and the left group is Alice's to join again.
-    assert_eq!(alice.session.accept_changed_identity("bob", &bob_key).unwrap(), 2);
+    assert_eq!(alice.session.accept_changed_identity(BOB, &bob_key).unwrap(), 2);
     assert!(alice.session.pending_identity_changes().unwrap().is_empty());
     alice.reopen();
     assert!(alice.session.pending_identity_changes().unwrap().is_empty());
@@ -588,9 +599,9 @@ fn pending_identity_changes_list_held_messages_and_left_groups_across_a_restart(
 #[test]
 fn a_refused_join_is_pending_until_accepted_joined_or_deleted() {
     let (alice, bob) = alice_and_bob();
-    let carol = Device::new("carol", "carol-desktop", 3);
+    let carol = Device::new(CAROL, CAROL_DESKTOP, 3);
     let bob_key = bob.session.device().unwrap().user_identity_key.clone();
-    carol.session.store().pin_identity("bob", &[7; 32], 0).unwrap();
+    carol.session.store().pin_identity(BOB, &[7; 32], 0).unwrap();
 
     let group_info = alice.session.group_info(CHANNEL).unwrap();
     assert!(is_bob_changed(&carol.session.join_by_external_commit(CHANNEL, &group_info)));
@@ -607,7 +618,7 @@ fn a_refused_join_is_pending_until_accepted_joined_or_deleted() {
 
     // Joining it, once accepted, leaves nothing behind either.
     assert!(is_bob_changed(&carol.session.join_by_external_commit(CHANNEL, &group_info)));
-    carol.session.accept_changed_identity("bob", &bob_key).unwrap();
+    carol.session.accept_changed_identity(BOB, &bob_key).unwrap();
     assert!(carol.session.pending_identity_changes().unwrap().is_empty());
     carol.session.join_by_external_commit(CHANNEL, &group_info).unwrap();
     assert!(carol.session.pending_identity_changes().unwrap().is_empty());
@@ -630,7 +641,7 @@ fn a_standalone_external_add_proposal_is_refused_and_never_committed() {
     // have swept it in without its certificate ever being checked.
     let provider = OpenMlsRustCrypto::default();
     let signer = SignatureKeyPair::new(CIPHERSUITE.signature_algorithm()).unwrap();
-    let certificate = UserIdentity::generate().certify_device("bob", "bob-mallory", signer.public(), 0).unwrap();
+    let certificate = UserIdentity::generate().certify_device(BOB, BOB_NEW_PHONE, signer.public(), 0).unwrap();
     let credential = CredentialWithKey {
         credential: BasicCredential::new(certificate.to_bytes().unwrap()).into(),
         signature_key: signer.public().into(),
@@ -739,14 +750,14 @@ fn an_own_commit_this_device_discarded_is_a_resync_not_a_silent_fork() {
 #[test]
 fn the_echo_of_each_kind_of_pending_commit_still_merges() {
     let (alice, _bob) = alice_and_bob();
-    let carol = Device::new("carol", "carol-pc", 3);
+    let carol = Device::new(CAROL, CAROL_DESKTOP, 3);
 
     let added = alice.session.add_members(CHANNEL, &[carol.key_package()]).unwrap();
     let (_, echoed) = alice.session.process(&added.commit).unwrap();
     assert!(matches!(echoed, Incoming::Commit { epoch, .. } if epoch == added.epoch_after));
 
     let members = alice.session.members(CHANNEL).unwrap();
-    let leaf = members.iter().find(|m| m.user_id == "carol").unwrap().leaf_index;
+    let leaf = members.iter().find(|m| m.user_id == CAROL).unwrap().leaf_index;
     let removed = alice.session.remove_members(CHANNEL, &[leaf]).unwrap();
     let (_, echoed) = alice.session.process(&removed.commit).unwrap();
     assert!(matches!(echoed, Incoming::Commit { epoch, .. } if epoch == removed.epoch_after));
@@ -755,7 +766,7 @@ fn the_echo_of_each_kind_of_pending_commit_still_merges() {
 
 #[test]
 fn opening_a_store_deletes_the_secrets_older_builds_kept_in_it() {
-    let mut alice = Device::new("alice", "alice-laptop", 5);
+    let mut alice = Device::new(ALICE, ALICE_LAPTOP, 5);
     let retired = ["identity.uik_secret", "link.offer", "link.exchange_secret", "link.code_secret"];
     for name in retired {
         assert!(
@@ -778,7 +789,7 @@ fn opening_a_store_deletes_the_secrets_older_builds_kept_in_it() {
 fn the_session_challenge_signature_is_plain_ed25519_by_the_device_key() {
     use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 
-    let alice = Device::new("alice", "alice-laptop", 14);
+    let alice = Device::new(ALICE, ALICE_LAPTOP, 14);
     let nonce = [42u8; 32];
     let signature = alice.session.sign_session_challenge(&nonce).unwrap();
 
@@ -802,7 +813,7 @@ fn the_session_challenge_signature_is_plain_ed25519_by_the_device_key() {
 fn a_message_attestation_is_ed25519_by_the_device_key_over_its_context() {
     use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 
-    let alice = Device::new("alice", "alice-laptop", 15);
+    let alice = Device::new(ALICE, ALICE_LAPTOP, 15);
     let signature = alice.session.sign_message_attestation(b"canonical").unwrap();
     let key: [u8; 32] = alice
         .session
@@ -847,12 +858,12 @@ fn two_devices_with_the_same_root_are_the_same_user_and_can_talk() {
     let mut laptop = Device::blank(32);
     let phone_identity = phone
         .session
-        .create_identity_from_root(&root, &SERVER_KEY, "phone")
+        .create_identity_from_root(&root, &SERVER_KEY, PHONE)
         .unwrap();
     // The laptop was paired: it holds the same root and nothing else from the phone.
     let laptop_identity = laptop
         .session
-        .create_identity_from_root(&RootSecret::from_bytes(root.as_bytes()).unwrap(), &SERVER_KEY, "laptop")
+        .create_identity_from_root(&RootSecret::from_bytes(root.as_bytes()).unwrap(), &SERVER_KEY, LAPTOP)
         .unwrap();
 
     assert_eq!(phone_identity.user_id, laptop_identity.user_id);
@@ -868,7 +879,7 @@ fn two_devices_with_the_same_root_are_the_same_user_and_can_talk() {
     let ciphertext = phone.session.encrypt(CHANNEL, b"from the phone").unwrap();
     match laptop.session.process(&ciphertext).unwrap().1 {
         Incoming::Application { sender, payload, .. } => {
-            assert_eq!(sender.device_id, "phone");
+            assert_eq!(sender.device_id, PHONE);
             assert_eq!(payload, b"from the phone");
         }
         other => panic!("expected a message, got {other:?}"),
@@ -884,7 +895,7 @@ fn a_reclaimed_account_keeps_its_id_and_the_roots_identity_key() {
     let mut laptop = Device::blank(35);
     let derived = phone
         .session
-        .create_identity_from_root(&root, &SERVER_KEY, "phone")
+        .create_identity_from_root(&root, &SERVER_KEY, PHONE)
         .unwrap();
     let reclaimed = laptop
         .session
@@ -892,7 +903,7 @@ fn a_reclaimed_account_keeps_its_id_and_the_roots_identity_key() {
             &RootSecret::from_bytes(root.as_bytes()).unwrap(),
             &SERVER_KEY,
             "0f8fad5b-d9cb-469f-a165-70867728950e",
-            "laptop",
+            LAPTOP,
         )
         .unwrap();
 
@@ -904,7 +915,7 @@ fn a_reclaimed_account_keeps_its_id_and_the_roots_identity_key() {
     let mut empty = Device::blank(36);
     assert!(empty
         .session
-        .create_identity_from_root_for(&root, &SERVER_KEY, "", "tablet")
+        .create_identity_from_root_for(&root, &SERVER_KEY, "", PHONE)
         .is_err());
 }
 
@@ -916,7 +927,7 @@ fn a_sign_in_signature_is_bound_to_the_server_and_the_nonce() {
     let mut device = Device::blank(33);
     let identity = device
         .session
-        .create_identity_from_root(&RootSecret::generate(), &SERVER_KEY, "phone")
+        .create_identity_from_root(&RootSecret::generate(), &SERVER_KEY, PHONE)
         .unwrap();
     let signature = device.session.sign_auth_challenge(&SERVER_KEY, b"nonce-1").unwrap();
 
@@ -938,32 +949,32 @@ fn a_sign_in_signature_is_bound_to_the_server_and_the_nonce() {
 fn pins_from_the_vault_add_trust_but_never_replace_a_key() {
     use raindrop_crypto::session::VaultPin;
 
-    let alice = Device::new("alice", "a1", 34);
+    let alice = Device::new(ALICE, ALICE_LAPTOP, 34);
     let now = 1_700_000_000;
-    alice.session.store().replace_identity("bob", &[1; 32], now).unwrap();
+    alice.session.store().replace_identity(BOB, &[1; 32], now).unwrap();
 
     alice
         .session
         .import_pins(&[
             VaultPin {
-                user_id: "bob".into(),
+                user_id: BOB.into(),
                 identity_key: vec![2; 32],
                 verified: true,
             },
             VaultPin {
-                user_id: "carol".into(),
+                user_id: CAROL.into(),
                 identity_key: vec![3; 32],
                 verified: true,
             },
         ])
         .unwrap();
 
-    let bob = alice.session.store().pinned_identity("bob").unwrap().unwrap();
+    let bob = alice.session.store().pinned_identity(BOB).unwrap().unwrap();
     assert_eq!(bob.identity_key, vec![1; 32]);
     assert!(!bob.verified);
-    let carol = alice.session.store().pinned_identity("carol").unwrap().unwrap();
+    let carol = alice.session.store().pinned_identity(CAROL).unwrap().unwrap();
     assert!(carol.verified);
-    assert!(alice.session.export_pins().unwrap().iter().any(|p| p.user_id == "carol"));
+    assert!(alice.session.export_pins().unwrap().iter().any(|p| p.user_id == CAROL));
 }
 
 /// Writes the fixture `RaindropServer.Tests/Fixtures/auth_signature.hex` checks the server's sign-in
@@ -992,6 +1003,450 @@ fn print_auth_fixture() {
     let mut out = (identity.certificate.len() as u16).to_be_bytes().to_vec();
     out.extend_from_slice(&identity.certificate);
     out.extend_from_slice(&nonce);
+    out.extend_from_slice(&signature);
+    println!("FIXTURE {}", out.iter().map(|b| format!("{b:02x}")).collect::<String>());
+}
+
+const ACCOUNT: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+/// Alice on a derived identity in a group with Bob, with one message in her cache.
+fn alice_before_replacing() -> (Device, Device) {
+    use raindrop_crypto::root::RootSecret;
+
+    let mut alice = Device::blank(50);
+    alice
+        .session
+        .create_identity_from_root_for(&RootSecret::generate(), &SERVER_KEY, ACCOUNT, ALICE_LAPTOP)
+        .unwrap();
+    let bob = Device::new(BOB, BOB_PHONE, 51);
+    alice.session.create_group(CHANNEL).unwrap();
+    let pending = alice.session.add_members(CHANNEL, &[bob.key_package()]).unwrap();
+    alice.session.merge_pending_commit(CHANNEL).unwrap();
+    bob.session.join_from_welcome(&pending.welcome.unwrap()).unwrap();
+    let ciphertext = send(&bob, "before", "from before");
+    assert_eq!(receive(&alice, "before", &ciphertext), "from before");
+    (alice, bob)
+}
+
+#[test]
+fn a_staged_identity_changes_nothing_until_it_is_committed() {
+    use raindrop_crypto::root::RootSecret;
+
+    let (mut alice, bob) = alice_before_replacing();
+    let before = alice.session.device().unwrap().clone();
+    let root = RootSecret::generate();
+    let staged = alice
+        .session
+        .stage_identity_from_root_for(&root, &SERVER_KEY, ACCOUNT, PHONE)
+        .unwrap();
+    assert_eq!(staged.user_id, ACCOUNT);
+    assert_ne!(staged.user_identity_key, before.user_identity_key);
+
+    // Still who she was, also after a restart, and asking again gives the same key back.
+    alice.reopen();
+    assert_eq!(alice.session.device(), Some(&before));
+    let hello = send(&alice, "still", "still me");
+    assert_eq!(receive(&bob, "still", &hello), "still me");
+    let again = alice
+        .session
+        .stage_identity_from_root_for(&root, &SERVER_KEY, ACCOUNT, LAPTOP)
+        .unwrap();
+    assert_eq!(again, staged);
+
+    // Another root replaces what was staged, and discarding leaves nothing.
+    let other = alice
+        .session
+        .stage_identity_from_root_for(&RootSecret::generate(), &SERVER_KEY, ACCOUNT, LAPTOP)
+        .unwrap();
+    assert_ne!(other.user_identity_key, staged.user_identity_key);
+    alice.session.discard_staged_identity().unwrap();
+    assert_eq!(alice.session.staged_identity().unwrap(), None);
+    assert!(alice.session.sign_auth_challenge_staged(&SERVER_KEY, b"nonce").is_err());
+    assert!(alice.session.commit_staged_identity().is_err());
+    assert_eq!(alice.session.device(), Some(&before));
+}
+
+#[test]
+fn committing_a_staged_identity_keeps_the_history_and_leaves_the_groups() {
+    use raindrop_crypto::root::RootSecret;
+
+    let (mut alice, bob) = alice_before_replacing();
+    let staged = alice
+        .session
+        .stage_identity_from_root_for(&RootSecret::generate(), &SERVER_KEY, ACCOUNT, PHONE)
+        .unwrap();
+    assert_eq!(alice.session.commit_staged_identity().unwrap(), staged);
+    alice.reopen();
+    assert_eq!(alice.session.device(), Some(&staged));
+    assert_eq!(alice.session.staged_identity().unwrap(), None);
+
+    let cached = alice.session.store().message(CHANNEL, "before").unwrap().unwrap();
+    assert_eq!(cached.payload, b"from before");
+    assert!(alice.session.store().pinned_identity(BOB).unwrap().is_some());
+    assert!(!alice.session.has_group(CHANNEL).unwrap());
+
+    // Her old device is still in the group, with nobody else around to remove it: she joins all the
+    // same, sees which leaf it is, and removes it.
+    let (_, join) = alice
+        .session
+        .join_by_external_commit(CHANNEL, &bob.session.group_info(CHANNEL).unwrap())
+        .unwrap();
+    let retired = alice.session.retired_members(CHANNEL).unwrap();
+    assert_eq!(retired.len(), 1);
+    alice.session.remove_members(CHANNEL, &retired).unwrap();
+    alice.session.merge_pending_commit(CHANNEL).unwrap();
+    assert!(alice.session.retired_members(CHANNEL).unwrap().is_empty());
+
+    // To Bob it is a changed key like any other, for him to accept.
+    assert!(is_bob_changed_for(&bob.session.process(&join.commit), ACCOUNT));
+}
+
+/// A new phone of Alice's on a new root, with an empty store: it was never told of her old key.
+fn alices_new_phone(key_byte: u8) -> Device {
+    use raindrop_crypto::root::RootSecret;
+
+    let mut phone = Device::blank(key_byte);
+    phone
+        .session
+        .create_identity_from_root_for(&RootSecret::generate(), &SERVER_KEY, ACCOUNT, PHONE)
+        .unwrap();
+    phone
+}
+
+/// Plays a thief's client, which follows whatever it is sent: it takes `key` as Alice's.
+fn follow(thief: &Device, key: &[u8], commit: &[u8]) {
+    thief.session.store().replace_identity(ACCOUNT, key, 0).unwrap();
+    thief.session.process(commit).unwrap();
+}
+
+#[test]
+fn a_fresh_device_joins_past_a_stolen_one_and_removes_it() {
+    let (stolen, bob) = alice_before_replacing();
+    let old_key = stolen.session.device().unwrap().user_identity_key.clone();
+    let mut phone = alices_new_phone(53);
+    let new_key = phone.session.device().unwrap().user_identity_key.clone();
+
+    // No record of the old key, and none needed: it is not this device's own.
+    let info = bob.session.group_info(CHANNEL).unwrap();
+    let (_, join) = phone.session.join_by_external_commit(CHANNEL, &info).unwrap();
+    assert!(phone.session.pending_identity_changes().unwrap().is_empty());
+    let retired = phone.session.retired_members(CHANNEL).unwrap();
+    let leaf = stolen.session.members(CHANNEL).unwrap().iter().find(|m| m.user_id == ACCOUNT).unwrap().leaf_index;
+    assert_eq!(retired, [leaf]);
+
+    // What the stolen device says in the meantime is not accepted, nor kept for a decision.
+    follow(&stolen, &new_key, &join.commit);
+    let said = send(&stolen, "thief", "it is me");
+    assert!(matches!(
+        phone.session.receive_message("thief", 0, &said),
+        Err(CryptoError::Verification(_))
+    ));
+    assert!(phone.session.store().held_messages(CHANNEL).unwrap().is_empty());
+    assert!(phone.session.store().message(CHANNEL, "thief").unwrap().is_none());
+
+    // She cannot be talked into trusting it, also not after a restart.
+    assert!(matches!(
+        phone.session.accept_changed_identity(ACCOUNT, &old_key),
+        Err(CryptoError::Verification(_))
+    ));
+    phone.reopen();
+    let pin = phone.session.store().pinned_identity(ACCOUNT).unwrap().unwrap();
+    assert_eq!((pin.identity_key, pin.verified), (new_key.clone(), true));
+
+    let removal = phone.session.remove_members(CHANNEL, &retired).unwrap();
+    phone.session.merge_pending_commit(CHANNEL).unwrap();
+    assert!(phone.session.retired_members(CHANNEL).unwrap().is_empty());
+    let (_, seen) = stolen.session.process(&removal.commit).unwrap();
+    assert!(matches!(seen, Incoming::Commit { removed_self: true, .. }));
+
+    let secret = send(&phone, "after", "for my eyes only");
+    assert!(stolen.session.receive_message("after", 0, &secret).is_err());
+    bob.session.accept_changed_identity(ACCOUNT, &new_key).unwrap();
+    bob.session.process(&join.commit).unwrap();
+    bob.session.process(&removal.commit).unwrap();
+    assert_eq!(receive(&bob, "after", &secret), "for my eyes only");
+}
+
+#[test]
+fn a_welcome_to_a_group_with_a_stolen_device_is_taken_and_the_device_found() {
+    let (_stolen, bob) = alice_before_replacing();
+    let phone = alices_new_phone(54);
+    let new_key = phone.session.device().unwrap().user_identity_key.clone();
+    bob.session.accept_changed_identity(ACCOUNT, &new_key).unwrap();
+    let pending = bob.session.add_members(CHANNEL, &[phone.key_package()]).unwrap();
+
+    phone.session.join_from_welcome(&pending.welcome.unwrap()).unwrap();
+    assert_eq!(phone.session.retired_members(CHANNEL).unwrap().len(), 1);
+}
+
+#[test]
+fn a_commit_that_adds_a_stolen_device_is_refused() {
+    let (stolen, bob) = alice_before_replacing();
+    let phone = alices_new_phone(55);
+    let new_key = phone.session.device().unwrap().user_identity_key.clone();
+    const QUIET: &[u8] = b"quiet";
+    phone.session.create_group(QUIET).unwrap();
+    let added = phone.session.add_members(QUIET, &[bob.key_package()]);
+    phone.session.merge_pending_commit(QUIET).unwrap();
+    bob.session.accept_changed_identity(ACCOUNT, &new_key).unwrap();
+    bob.session.join_from_welcome(&added.unwrap().welcome.unwrap()).unwrap();
+
+    // Not by her own hand, and not by anybody else's.
+    assert!(is_bob_changed_for(&phone.session.add_members(QUIET, &[stolen.key_package()]), ACCOUNT));
+    let info = bob.session.group_info(QUIET).unwrap();
+    stolen.session.store().replace_identity(ACCOUNT, &new_key, 0).unwrap();
+    let (_, join) = stolen.session.join_by_external_commit(QUIET, &info).unwrap();
+    assert!(is_bob_changed_for(&phone.session.process(&join.commit), ACCOUNT));
+    assert!(!phone.session.has_group(QUIET).unwrap());
+    assert!(phone.session.pending_identity_changes().unwrap().is_empty());
+}
+
+#[test]
+fn only_this_persons_own_leaves_are_let_pass_when_joining() {
+    let (_alice, bob) = alice_before_replacing();
+    let info = bob.session.group_info(CHANNEL).unwrap();
+
+    // To anybody else her old key is a changed key like any other, theirs to decide on.
+    let carol = Device::new(CAROL, CAROL_DESKTOP, 56);
+    carol.session.store().replace_identity(ACCOUNT, &[1; 32], 0).unwrap();
+    assert!(is_bob_changed_for(&carol.session.join_by_external_commit(CHANNEL, &info), ACCOUNT));
+    assert_eq!(carol.session.pending_identity_changes().unwrap().len(), 1);
+
+    // And her new phone still refuses a contact whose key changed.
+    let phone = alices_new_phone(57);
+    phone.session.store().pin_identity(BOB, &[7; 32], 0).unwrap();
+    assert!(is_bob_changed(&phone.session.join_by_external_commit(CHANNEL, &info)));
+    assert!(!phone.session.has_group(CHANNEL).unwrap());
+}
+
+#[test]
+fn a_device_with_a_staged_identity_does_not_take_its_successors_for_old_ones() {
+    use raindrop_crypto::root::RootSecret;
+
+    // The phone is on the new root already; the laptop has staged it and is still the old identity.
+    let root = RootSecret::generate();
+    let (mut laptop, bob) = alice_before_replacing();
+    let mut phone = Device::blank(58);
+    let new_key = phone
+        .session
+        .create_identity_from_root_for(&root, &SERVER_KEY, ACCOUNT, PHONE)
+        .unwrap()
+        .user_identity_key;
+    phone.session.create_group(b"new").unwrap();
+    let info = phone.session.group_info(b"new").unwrap();
+    laptop
+        .session
+        .stage_identity_from_root_for(&root, &SERVER_KEY, ACCOUNT, LAPTOP)
+        .unwrap();
+    assert!(is_bob_changed_for(&laptop.session.join_by_external_commit(b"new", &info), ACCOUNT));
+
+    // A crash between the two steps of a commit leaves the pin ahead of the identity: opening mends it.
+    laptop.session.store().replace_identity(ACCOUNT, &new_key, 0).unwrap();
+    laptop.reopen();
+    let old_key = laptop.session.device().unwrap().user_identity_key.clone();
+    assert_eq!(laptop.session.store().pinned_identity(ACCOUNT).unwrap().unwrap().identity_key, old_key);
+
+    // Committed, the phone is simply another of her devices, and her old leaf the one to remove.
+    laptop.session.commit_staged_identity().unwrap();
+    laptop.reopen();
+    let pin = laptop.session.store().pinned_identity(ACCOUNT).unwrap().unwrap();
+    assert_eq!((pin.identity_key, pin.verified), (new_key, true));
+    laptop.session.join_by_external_commit(b"new", &info).unwrap();
+    assert!(laptop.session.retired_members(b"new").unwrap().is_empty());
+    laptop
+        .session
+        .join_by_external_commit(CHANNEL, &bob.session.group_info(CHANNEL).unwrap())
+        .unwrap();
+    assert_eq!(laptop.session.retired_members(CHANNEL).unwrap().len(), 1);
+}
+
+#[test]
+fn pins_from_the_vault_never_move_this_persons_own() {
+    use raindrop_crypto::root::RootSecret;
+    use raindrop_crypto::session::VaultPin;
+
+    let phone = alices_new_phone(59);
+    let own = phone.session.device().unwrap().user_identity_key.clone();
+    let stolen = VaultPin {
+        user_id: ACCOUNT.into(),
+        identity_key: vec![1; 32],
+        verified: true,
+    };
+    phone.session.import_pins(std::slice::from_ref(&stolen)).unwrap();
+    assert_eq!(phone.session.store().pinned_identity(ACCOUNT).unwrap().unwrap().identity_key, own);
+
+    // Nor one taken in before the device had an identity.
+    let mut tablet = Device::blank(60);
+    tablet.session.import_pins(&[stolen]).unwrap();
+    let own = tablet
+        .session
+        .create_identity_from_root_for(&RootSecret::generate(), &SERVER_KEY, ACCOUNT, LAPTOP)
+        .unwrap()
+        .user_identity_key;
+    assert_eq!(tablet.session.store().pinned_identity(ACCOUNT).unwrap().unwrap().identity_key, own);
+}
+
+#[test]
+fn another_spelling_of_a_user_or_device_id_is_refused() {
+    use openmls::prelude::{BasicCredential, CredentialWithKey, KeyPackage, MlsMessageOut};
+    use openmls_basic_credential::SignatureKeyPair;
+    use openmls_rust_crypto::OpenMlsRustCrypto;
+    use raindrop_crypto::CIPHERSUITE;
+    use raindrop_crypto::root::RootSecret;
+
+    // This code makes no such certificate, and leaves nothing behind when asked to.
+    let mut blank = Device::blank(61);
+    let root = RootSecret::generate();
+    for (user, device) in [(ACCOUNT.to_uppercase(), PHONE.to_owned()), (ACCOUNT.into(), PHONE.to_uppercase())] {
+        let made = blank.session.create_identity_from_root_for(&root, &SERVER_KEY, &user, &device);
+        assert!(matches!(made, Err(CryptoError::Verification(_))));
+        let staged = blank.session.stage_identity_from_root_for(&root, &SERVER_KEY, &user, &device);
+        assert!(matches!(staged, Err(CryptoError::Verification(_))));
+        assert!(blank.session.device().is_none());
+        assert_eq!(blank.session.staged_identity().unwrap(), None);
+    }
+
+    // Somebody else's code does, with a signature that is perfectly good.
+    let (_alice, bob) = alice_before_replacing();
+    for (user, device) in [(ACCOUNT.to_uppercase(), PHONE.to_owned()), (CAROL.into(), PHONE.to_uppercase())] {
+        let provider = OpenMlsRustCrypto::default();
+        let signer = SignatureKeyPair::new(CIPHERSUITE.signature_algorithm()).unwrap();
+        let credential = CredentialWithKey {
+            credential: BasicCredential::new(forged_certificate(&user, &device, signer.public())).into(),
+            signature_key: signer.public().into(),
+        };
+        let bundle = KeyPackage::builder().build(CIPHERSUITE, &provider, &signer, credential).unwrap();
+        let package = MlsMessageOut::from(bundle.key_package().clone()).to_bytes().unwrap();
+        assert!(matches!(
+            bob.session.add_members(CHANNEL, &[package]),
+            Err(CryptoError::Verification(_))
+        ));
+        assert!(bob.session.store().pinned_identity(&user).unwrap().is_none());
+    }
+}
+
+/// A certificate signed by a key of the forger's own, for whatever ids they like.
+fn forged_certificate(user_id: &str, device_id: &str, device_key: &[u8]) -> Vec<u8> {
+    use ed25519_dalek::{Signer as _, SigningKey};
+
+    let key = SigningKey::from_bytes(&[42; 32]);
+    let field = |out: &mut Vec<u8>, bytes: &[u8]| {
+        out.extend_from_slice(&(bytes.len() as u16).to_be_bytes());
+        out.extend_from_slice(bytes);
+    };
+    let mut out = vec![1];
+    for bytes in [user_id.as_bytes(), device_id.as_bytes(), device_key, key.verifying_key().as_bytes()] {
+        field(&mut out, bytes);
+    }
+    out.extend_from_slice(&0i64.to_be_bytes());
+    let signature = key.sign(&[b"raindrop/device-certificate/v1\n", out.as_slice()].concat());
+    field(&mut out, &signature.to_bytes());
+    out
+}
+
+fn is_bob_changed_for<T>(result: &raindrop_crypto::Result<T>, user: &str) -> bool {
+    matches!(result, Err(CryptoError::IdentityChanged { user_id, .. }) if user_id == user)
+}
+
+/// Writes the fixture the server's test suite checks its identity-replacement verifier against:
+/// `authority_key: 32 | certificate_len: u16 | certificate | nonce: 32 | lookup_id: 32 | next_key: 32
+/// | sealed_len: u16 | sealed | signature: 64`, for the server key `0x04` followed by 64 bytes of `7`.
+/// Run with `cargo test -- --ignored print_replacement_fixture --nocapture`.
+#[test]
+#[ignore]
+fn print_replacement_fixture() {
+    use raindrop_crypto::authority::Replacement;
+    use raindrop_crypto::recovery::RecoveryKey;
+    use raindrop_crypto::root::{RecoverySeed, RootSecret};
+
+    let mut server_key = vec![4u8];
+    server_key.extend_from_slice(&[7; 64]);
+    let user_id = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+    let nonce = [0x5a; 32];
+    let authority = |words: &RecoveryKey| {
+        words
+            .recipient()
+            .new_authority(&RecoverySeed::from_recovery_key(words), &server_key, user_id)
+            .unwrap()
+    };
+    let words = RecoveryKey::generate();
+    let (current, next) = (authority(&words), authority(&RecoveryKey::generate()));
+    let device = Device::blank(52);
+    let certificate = device
+        .session
+        .stage_identity_from_root_for(
+            &RootSecret::generate(),
+            &server_key,
+            user_id,
+            "0f8fad5b-d9cb-469f-a165-70867728950e",
+        )
+        .unwrap()
+        .certificate;
+    let signature = words
+        .sign_replacement(
+            &current.public_key,
+            &current.sealed_key,
+            &Replacement {
+                server_key: &server_key,
+                user_id,
+                nonce: &nonce,
+                certificate: &certificate,
+                next: &next,
+            },
+        )
+        .unwrap();
+
+    let mut out = current.public_key.to_vec();
+    out.extend_from_slice(&(certificate.len() as u16).to_be_bytes());
+    out.extend_from_slice(&certificate);
+    out.extend_from_slice(&nonce);
+    out.extend_from_slice(next.lookup_id.as_bytes());
+    out.extend_from_slice(&next.public_key);
+    out.extend_from_slice(&(next.sealed_key.len() as u16).to_be_bytes());
+    out.extend_from_slice(&next.sealed_key);
+    out.extend_from_slice(&signature);
+    println!("FIXTURE {}", out.iter().map(|b| format!("{b:02x}")).collect::<String>());
+}
+
+/// Writes the fixture the server's test suite checks its authority-rotation verifier against:
+/// `authority_key: 32 | lookup_id: 32 | next_key: 32 | sealed_len: u16 | sealed | signature: 64`, for the
+/// server key and account of `print_replacement_fixture`.
+/// Run with `cargo test -- --ignored print_rotation_fixture --nocapture`.
+#[test]
+#[ignore]
+fn print_rotation_fixture() {
+    use raindrop_crypto::authority::Rotation;
+    use raindrop_crypto::recovery::RecoveryKey;
+    use raindrop_crypto::root::RecoverySeed;
+
+    let mut server_key = vec![4u8];
+    server_key.extend_from_slice(&[7; 64]);
+    let user_id = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+    let authority = |words: &RecoveryKey| {
+        words
+            .recipient()
+            .new_authority(&RecoverySeed::from_recovery_key(words), &server_key, user_id)
+            .unwrap()
+    };
+    let words = RecoveryKey::generate();
+    let (current, next) = (authority(&words), authority(&RecoveryKey::generate()));
+    let signature = words
+        .sign_rotation(
+            &current.sealed_key,
+            &Rotation {
+                server_key: &server_key,
+                user_id,
+                current_key: &current.public_key,
+                next: &next,
+            },
+        )
+        .unwrap();
+
+    let mut out = current.public_key.to_vec();
+    out.extend_from_slice(next.lookup_id.as_bytes());
+    out.extend_from_slice(&next.public_key);
+    out.extend_from_slice(&(next.sealed_key.len() as u16).to_be_bytes());
+    out.extend_from_slice(&next.sealed_key);
     out.extend_from_slice(&signature);
     println!("FIXTURE {}", out.iter().map(|b| format!("{b:02x}")).collect::<String>());
 }

@@ -366,6 +366,48 @@ impl CryptoSession {
             .into())
     }
 
+    /// Prepares the identity that is to replace this device's own, beside it. Asking again for the same
+    /// account and root returns the one already staged.
+    pub fn stage_identity_from_root_for(
+        &self,
+        root: Vec<u8>,
+        server_key: Vec<u8>,
+        user_id: String,
+        device_id: String,
+    ) -> Result<DeviceIdentity> {
+        let root = RootSecret::from_bytes(&root)?;
+        Ok(self
+            .session()
+            .stage_identity_from_root_for(&root, &server_key, &user_id, &device_id)?
+            .into())
+    }
+
+    /// The identity staged on this device, if one is waiting.
+    pub fn staged_identity(&self) -> Result<Option<DeviceIdentity>> {
+        Ok(self.session().staged_identity()?.map(Into::into))
+    }
+
+    /// [`CryptoSession::sign_auth_challenge`], as the staged identity.
+    pub fn sign_auth_challenge_staged(&self, server_key: Vec<u8>, nonce: Vec<u8>) -> Result<Vec<u8>> {
+        Ok(self.session().sign_auth_challenge_staged(&server_key, &nonce)?)
+    }
+
+    /// Makes the staged identity this device's own, once the server has accepted it. Keeps the cached
+    /// messages and drops every group's state: join each again.
+    pub fn commit_staged_identity(&self) -> Result<DeviceIdentity> {
+        Ok(self.session().commit_staged_identity()?.into())
+    }
+
+    pub fn discard_staged_identity(&self) -> Result<()> {
+        Ok(self.session().discard_staged_identity()?)
+    }
+
+    /// The leaves in a group that are this person's devices from before they replaced their identity:
+    /// remove them right after joining.
+    pub fn retired_members(&self, group_id: Vec<u8>) -> Result<Vec<u32>> {
+        Ok(self.session().retired_members(&group_id)?)
+    }
+
     /// Signs the server's sign-in challenge (its identity key and nonce) with this device's key.
     pub fn sign_auth_challenge(&self, server_key: Vec<u8>, nonce: Vec<u8>) -> Result<Vec<u8>> {
         Ok(self.session().sign_auth_challenge(&server_key, &nonce)?)

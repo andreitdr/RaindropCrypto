@@ -37,7 +37,7 @@ use openmls_traits::signatures::Signer as _;
 use sha2::{Digest, Sha256};
 
 use crate::error::{CryptoError, Result, mls};
-use crate::identity::{DeviceCertificate, UserIdentity};
+use crate::identity::{DeviceCertificate, UserIdentity, check_id};
 use crate::provider::RaindropProvider;
 use crate::root::RootSecret;
 use crate::store::{CachedMessage, HeldMessage, PendingIdentityChange, PinnedIdentity, Store};
@@ -59,6 +59,10 @@ const META_USER_ID: &str = "identity.user_id";
 const META_DEVICE_ID: &str = "identity.device_id";
 const META_DEVICE_KEY: &str = "identity.device_signature_public";
 const META_CERTIFICATE: &str = "identity.device_certificate";
+/// The identity that is to take this one's place once the server has accepted it
+/// ([`Session::stage_identity_from_root_for`]).
+const META_STAGED_DEVICE_KEY: &str = "staged.device_signature_public";
+const META_STAGED_CERTIFICATE: &str = "staged.device_certificate";
 /// Secrets older builds kept here and nothing reads any more: the account's identity secret, which is
 /// derived from the root when a device certifies itself, and the parts of an unfinished device link.
 /// Deleted on opening, so a store made by such a build does not go on holding them.
@@ -176,6 +180,7 @@ impl Session {
             device: None,
         };
         session.device = session.load_device()?;
+        session.restore_own_pin()?;
         Ok(session)
     }
 
@@ -224,11 +229,168 @@ impl Session {
         user_id: &str,
         device_id: &str,
     ) -> Result<DeviceIdentity> {
-        if user_id.is_empty() {
-            return Err(CryptoError::Store("an account id is needed".into()));
-        }
+        check_id(user_id)?;
         let account = root.account(server_key)?;
         self.install_identity(account.identity, user_id, device_id)
+    }
+
+    /// Prepares a new identity for this device, beside the one it has: the person is replacing their root,
+    /// or this device is being paired again after they did. The device goes on being who it was until
+    /// [`Session::commit_staged_identity`], because the server may refuse, or not answer.
+    ///
+    /// Asking again for the same account and root returns what was staged before, so a replacement
+    /// whose answer was lost can be taken up with the key the server may already know. Anything else
+    /// staged is replaced.
+    pub fn stage_identity_from_root_for(
+        &self,
+        root: &RootSecret,
+        server_key: &[u8],
+        user_id: &str,
+        device_id: &str,
+    ) -> Result<DeviceIdentity> {
+        check_id(user_id)?;
+        let identity = root.account(server_key)?.identity;
+        if let Some(staged) = self.staged_identity()? {
+            if staged.user_id == user_id && staged.user_identity_key == identity.public_key() {
+                return Ok(staged);
+            }
+            self.discard_staged_identity()?;
+        }
+
+        let signer = SignatureKeyPair::new(CIPHERSUITE.signature_algorithm()).map_err(mls)?;
+        let certificate = identity.certify_device(user_id, device_id, signer.public(), now_unix())?;
+        signer.store(self.provider.storage()).map_err(mls)?;
+        self.store.swap_meta(
+            &[
+                (META_STAGED_DEVICE_KEY, signer.public()),
+                (META_STAGED_CERTIFICATE, &certificate.to_bytes()?),
+            ],
+            &[],
+        )?;
+        Ok(self.require_staged()?.identity)
+    }
+
+    /// The identity staged on this device, if one is waiting.
+    pub fn staged_identity(&self) -> Result<Option<DeviceIdentity>> {
+        Ok(self.load_staged()?.map(|device| device.identity))
+    }
+
+    /// [`Session::sign_auth_challenge`], as the staged identity.
+    pub fn sign_auth_challenge_staged(&self, server_key: &[u8], nonce: &[u8]) -> Result<Vec<u8>> {
+        sign_auth(&self.require_staged()?, server_key, nonce)
+    }
+
+    /// Makes the staged identity this device's own, once the server has accepted it. The message cache,
+    /// held messages and the identities pinned here all stay. Every group's MLS state goes, since this
+    /// device's place in it was the old identity's: the caller joins each again
+    /// ([`Session::join_by_external_commit`]). A crash part way leaves the identity staged, and
+    /// committing again finishes it.
+    pub fn commit_staged_identity(&mut self) -> Result<DeviceIdentity> {
+        let staged = self.require_staged()?;
+        for group in self.store.mls_groups()? {
+            self.reset_group(group.as_slice())?;
+        }
+        self.store.delete_mls_key_packages()?;
+
+        let retired = self.store.get_meta(META_DEVICE_KEY)?;
+        let identity = &staged.identity;
+        // Before the switch: not pinned would refuse this device's own groups, and a crash in between is
+        // put right on opening (`restore_own_pin`).
+        self.pin_own(&identity.user_id, &identity.user_identity_key)?;
+        self.store.swap_meta(
+            &[
+                (META_USER_ID, identity.user_id.as_bytes()),
+                (META_DEVICE_ID, identity.device_id.as_bytes()),
+                (META_DEVICE_KEY, &identity.device_signature_key),
+                (META_CERTIFICATE, &identity.certificate),
+            ],
+            &[META_STAGED_DEVICE_KEY, META_STAGED_CERTIFICATE],
+        )?;
+        self.device = self.load_device()?;
+        if let Some(retired) = retired {
+            SignatureKeyPair::delete(self.provider.storage(), &retired, CIPHERSUITE.signature_algorithm())
+                .map_err(mls)?;
+        }
+        Ok(self.require_device()?.identity.clone())
+    }
+
+    /// The leaves in a group that are this person's own devices from before they replaced their
+    /// identity. Remove them ([`Session::remove_members`]) right after joining, whatever the server's
+    /// roster says: until then whoever holds such a device could read what is sent.
+    pub fn retired_members(&self, group_id: &[u8]) -> Result<Vec<u32>> {
+        let mut leaves = Vec::new();
+        for member in self.load_group(group_id)?.members() {
+            let certificate = certificate_of(&member.credential, &member.signature_key)?;
+            if self.is_own_retired(&certificate)? {
+                leaves.push(member.index.u32());
+            }
+        }
+        Ok(leaves)
+    }
+
+    /// Whether a certificate is for this person under an identity key that is not theirs any more. A
+    /// device knows its own identity key for certain, so any other key under its own user id is one the
+    /// person replaced (or somebody else's claim to be them). The one exception is the key
+    /// staged here: those devices are already on the identity this one is about to take, and removing
+    /// them would be wrong, so until the commit they are refused like any unknown key.
+    fn is_own_retired(&self, certificate: &DeviceCertificate) -> Result<bool> {
+        let Some(own) = self.device().filter(|own| own.user_id == certificate.user_id) else {
+            return Ok(false);
+        };
+        if own.user_identity_key == certificate.user_identity_key {
+            return Ok(false);
+        }
+        Ok(self
+            .staged_identity()?
+            .is_none_or(|staged| staged.user_identity_key != certificate.user_identity_key))
+    }
+
+    fn is_own_user(&self, user_id: &str) -> bool {
+        self.device().is_some_and(|own| own.user_id == user_id)
+    }
+
+    /// Pins this person's own identity key, which they trust from the start.
+    fn pin_own(&self, user_id: &str, identity_key: &[u8]) -> Result<()> {
+        self.store.replace_identity(user_id, identity_key, now_unix())?;
+        self.store.mark_verified(user_id, identity_key)
+    }
+
+    /// Puts the pin for this device's own user back to its own key, should it be anything else: a
+    /// commit of a staged identity that was cut short, or a store from when another could be accepted.
+    fn restore_own_pin(&self) -> Result<()> {
+        let Some(own) = self.device() else { return Ok(()) };
+        let pinned = self.store.pinned_identity(&own.user_id)?;
+        if pinned.is_some_and(|pin| pin.identity_key == own.user_identity_key) {
+            return Ok(());
+        }
+        self.pin_own(&own.user_id, &own.user_identity_key)
+    }
+
+    /// Checks one existing member of a group this device is joining: as any member, except that this
+    /// person's own devices from before they replaced their identity are let pass. They stay in a
+    /// channel's group until somebody commits their removal, and in a quiet channel that has to be this
+    /// device, which must be able to join first; the caller removes them
+    /// ([`Session::retired_members`]) before it sends anything. Nothing *from* such a leaf, and no
+    /// commit adding one, is ever accepted.
+    fn validate_existing(&self, credential: &Credential, signature_key: &[u8]) -> Result<()> {
+        if self.is_own_retired(&certificate_of(credential, signature_key)?)? {
+            return Ok(());
+        }
+        self.validator().validate(credential, signature_key).map(drop)
+    }
+
+    /// Forgets the staged identity and its key. Does nothing when there is none.
+    pub fn discard_staged_identity(&self) -> Result<()> {
+        // The rows go first: a crash after them leaves a key pair nothing points to, while the reverse
+        // leaves rows pointing to a key that is gone.
+        let key = self.store.get_meta(META_STAGED_DEVICE_KEY)?;
+        self.store
+            .swap_meta(&[], &[META_STAGED_DEVICE_KEY, META_STAGED_CERTIFICATE])?;
+        if let Some(key) = key {
+            SignatureKeyPair::delete(self.provider.storage(), &key, CIPHERSUITE.signature_algorithm())
+                .map_err(mls)?;
+        }
+        Ok(())
     }
 
     /// Every identity key this device has pinned, for the person's vault: trust decisions made on
@@ -248,11 +410,11 @@ impl Session {
 
     /// Takes pins from the vault. Only users this device has not met are added: a pin made here is
     /// never overwritten by one that came from somewhere else, so a vault can add trust but cannot
-    /// swap a key this device already holds.
+    /// swap a key this device already holds. A pin for this device's own user is passed over.
     pub fn import_pins(&self, pins: &[VaultPin]) -> Result<()> {
         let now = now_unix();
         for pin in pins {
-            if self.store.pinned_identity(&pin.user_id)?.is_some() {
+            if self.is_own_user(&pin.user_id) || self.store.pinned_identity(&pin.user_id)?.is_some() {
                 continue;
             }
             self.store.replace_identity(&pin.user_id, &pin.identity_key, now)?;
@@ -271,8 +433,19 @@ impl Session {
     /// ([`Session::pending_identity_changes`]), so the caller reads `left_group_ids` first and joins
     /// those groups again afterwards. In this order — pin, held messages, left groups — a failure
     /// part way leaves something still pending, and accepting again finishes the job.
+    ///
+    /// For this device's own user, any key but its own is refused ([`CryptoError::Verification`]): it
+    /// is one they replaced, perhaps because a device was stolen.
     pub fn accept_changed_identity(&self, user_id: &str, identity_key: &[u8]) -> Result<usize> {
-        self.store.replace_identity(user_id, identity_key, now_unix())?;
+        match self.device().filter(|own| own.user_id == user_id) {
+            Some(own) if own.user_identity_key != identity_key => {
+                return Err(CryptoError::Verification(
+                    "another identity key cannot be accepted for this device's own user".into(),
+                ));
+            }
+            Some(_) => {}
+            None => self.store.replace_identity(user_id, identity_key, now_unix())?,
+        }
         let released = self.store.release_held_messages(user_id, identity_key)?;
         self.store.clear_left_groups(user_id, identity_key)?;
         Ok(released)
@@ -283,9 +456,12 @@ impl Session {
     /// which groups this device left because of it. Read from the encrypted store, so it is
     /// complete after a restart. An entry goes when the key is accepted
     /// ([`Session::accept_changed_identity`]); its groups' part also when a group is joined again,
-    /// deleted ([`Session::delete_group`]) or created.
+    /// deleted ([`Session::delete_group`]) or created. This device's own user is never listed:
+    /// another key for them is not theirs to accept.
     pub fn pending_identity_changes(&self) -> Result<Vec<PendingIdentityChange>> {
-        self.store.pending_identity_changes()
+        let mut changes = self.store.pending_identity_changes()?;
+        changes.retain(|change| !self.is_own_user(&change.user_id));
+        Ok(changes)
     }
 
     fn install_identity(&mut self, identity: UserIdentity, user_id: &str, device_id: &str) -> Result<DeviceIdentity> {
@@ -294,9 +470,8 @@ impl Session {
         }
 
         let signer = SignatureKeyPair::new(CIPHERSUITE.signature_algorithm()).map_err(mls)?;
-        signer.store(self.provider.storage()).map_err(mls)?;
-
         let certificate = identity.certify_device(user_id, device_id, signer.public(), now_unix())?;
+        signer.store(self.provider.storage()).map_err(mls)?;
         self.persist_identity(&identity, &certificate, signer.public())
     }
 
@@ -313,10 +488,7 @@ impl Session {
         self.store.put_meta(META_DEVICE_KEY, signature_public)?;
         self.store.put_meta(META_CERTIFICATE, &certificate.to_bytes()?)?;
 
-        // A user trusts their own identity key from the start.
-        self.store
-            .replace_identity(user_id, &identity.public_key(), now_unix())?;
-        self.store.mark_verified(user_id, &identity.public_key())?;
+        self.pin_own(user_id, &identity.public_key())?;
 
         self.device = self.load_device()?;
         Ok(self.require_device()?.identity.clone())
@@ -338,14 +510,7 @@ impl Session {
     /// identity key is signed along with its nonce, so a challenge relayed from another server
     /// produces a signature that server cannot use.
     pub fn sign_auth_challenge(&self, server_key: &[u8], nonce: &[u8]) -> Result<Vec<u8>> {
-        let device = self.require_device()?;
-        let length = u16::try_from(server_key.len())
-            .map_err(|_| CryptoError::Malformed("server identity key is too long".into()))?;
-        let mut payload = AUTH_CONTEXT.to_vec();
-        payload.extend_from_slice(&length.to_be_bytes());
-        payload.extend_from_slice(server_key);
-        payload.extend_from_slice(nonce);
-        device.signer.sign(&payload).map_err(mls)
+        sign_auth(self.require_device()?, server_key, nonce)
     }
 
     /// Signs a message attestation: the device's statement that it wrote this message, which a
@@ -371,13 +536,31 @@ impl Session {
     }
 
     fn load_device(&self) -> Result<Option<Device>> {
-        let Some(certificate_bytes) = self.store.get_meta(META_CERTIFICATE)? else {
+        self.load_device_from(META_CERTIFICATE, META_DEVICE_KEY)
+    }
+
+    fn load_staged(&self) -> Result<Option<Device>> {
+        match self.load_device_from(META_STAGED_CERTIFICATE, META_STAGED_DEVICE_KEY) {
+            // Rows whose key pair is gone are a discard cut short: nothing usable is staged, and staging
+            // again overwrites them.
+            Err(CryptoError::NotFound(_)) => Ok(None),
+            loaded => loaded,
+        }
+    }
+
+    fn require_staged(&self) -> Result<Device> {
+        self.load_staged()?
+            .ok_or_else(|| CryptoError::NotFound("no identity is staged on this device".into()))
+    }
+
+    fn load_device_from(&self, certificate_key: &str, device_key: &str) -> Result<Option<Device>> {
+        let Some(certificate_bytes) = self.store.get_meta(certificate_key)? else {
             return Ok(None);
         };
         let certificate = DeviceCertificate::from_bytes(&certificate_bytes)?;
         let public = self
             .store
-            .get_meta(META_DEVICE_KEY)?
+            .get_meta(device_key)?
             .ok_or_else(|| CryptoError::NotFound("device signature key".into()))?;
         let signer = SignatureKeyPair::read(self.provider.storage(), &public, CIPHERSUITE.signature_algorithm())
             .ok_or_else(|| CryptoError::NotFound("device signature key pair".into()))?;
@@ -611,12 +794,11 @@ impl Session {
             .finalize(&self.provider)
             .map_err(mls)?;
 
-        let validator = self.validator();
         let own = group.own_leaf_index();
         let checked = group
             .members()
             .filter(|m| m.index != own)
-            .try_for_each(|member| validator.validate(&member.credential, &member.signature_key).map(drop))
+            .try_for_each(|member| self.validate_existing(&member.credential, &member.signature_key))
             .and_then(|()| bundle.commit().to_bytes().map_err(mls));
         let commit = match checked {
             Ok(commit) => commit,
@@ -653,9 +835,8 @@ impl Session {
 
         let staged = StagedWelcome::new_from_welcome(&self.provider, &join_config(), welcome, None).map_err(mls)?;
 
-        let validator = self.validator();
         for member in staged.members() {
-            if let Err(refusal) = validator.validate(&member.credential, &member.signature_key) {
+            if let Err(refusal) = self.validate_existing(&member.credential, &member.signature_key) {
                 self.note_left_group(staged.group_context().group_id().as_slice(), &refusal)?;
                 return Err(refusal);
             }
@@ -705,11 +886,13 @@ impl Session {
 
     /// If `refusal` is a changed identity, records that it is why this device is out of `group_id`,
     /// so the client can list the group as waiting for the user's decision, also after a restart.
-    /// Any other refusal is not something the user could reverse, so nothing is recorded.
+    /// Any other refusal is not something the user could reverse, so nothing is recorded, and nor is
+    /// another key for this device's own user, which they cannot accept.
     fn note_left_group(&self, group_id: &[u8], refusal: &CryptoError) -> Result<()> {
         if let CryptoError::IdentityChanged {
             user_id, presented_key, ..
         } = refusal
+            && !self.is_own_user(user_id)
         {
             self.store
                 .record_left_group(group_id, user_id, presented_key, now_unix())?;
@@ -807,6 +990,12 @@ impl Session {
                     // itself before the pin refused it, so reading it again cannot fail.
                     Err(error @ CryptoError::IdentityChanged { .. }) => {
                         let certificate = certificate_of(&credential, &leaf.signature_key)?;
+                        // Nothing to decide about one's own other key, so nothing to keep.
+                        if self.is_own_user(&certificate.user_id) {
+                            return Err(CryptoError::Verification(
+                                "the sender claims this device's own user under another identity key".into(),
+                            ));
+                        }
                         return Ok(Err(Withheld {
                             group_id,
                             sender_user_id: certificate.user_id,
@@ -1031,6 +1220,17 @@ impl Session {
     }
 }
 
+/// Signs a sign-in challenge as `device`: the context, the server's key length-prefixed, the nonce.
+fn sign_auth(device: &Device, server_key: &[u8], nonce: &[u8]) -> Result<Vec<u8>> {
+    let length = u16::try_from(server_key.len())
+        .map_err(|_| CryptoError::Malformed("server identity key is too long".into()))?;
+    let mut payload = AUTH_CONTEXT.to_vec();
+    payload.extend_from_slice(&length.to_be_bytes());
+    payload.extend_from_slice(server_key);
+    payload.extend_from_slice(nonce);
+    device.signer.sign(&payload).map_err(mls)
+}
+
 /// An application message MLS decrypted whose sender failed the identity check: what
 /// [`Session::receive_message`] needs to hold it, and the refusal to return.
 struct Withheld {
@@ -1093,4 +1293,64 @@ fn pending_commit_key(group_id: &[u8]) -> String {
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::root::RootSecret;
+
+    const SERVER_KEY: [u8; 65] = [4; 65];
+    const ACCOUNT: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    const PHONE: &str = "d0000000-0000-4000-8000-0000000000d5";
+    const LAPTOP: &str = "d0000000-0000-4000-8000-0000000000d6";
+
+    /// A store left by a crash in the old `discard_staged_identity`, which deleted the staged key pair
+    /// before its two rows: it must still open, stage afresh, commit, and discard.
+    #[test]
+    fn a_store_whose_staged_key_is_gone_opens_stages_and_commits() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("store.db");
+        let key = [7u8; 32];
+        let root = RootSecret::generate();
+        let mut session = Session::open(&path, &key).unwrap();
+        session.create_identity(ACCOUNT, PHONE).unwrap();
+        let staged = session.stage_identity_from_root_for(&root, &SERVER_KEY, ACCOUNT, LAPTOP).unwrap();
+
+        // The state the crash leaves: the key pair gone, its rows still pointing at it.
+        let public = session.store().get_meta(META_STAGED_DEVICE_KEY).unwrap().unwrap();
+        SignatureKeyPair::delete(session.provider.storage(), &public, CIPHERSUITE.signature_algorithm()).unwrap();
+        drop(session);
+
+        let mut session = Session::open(&path, &key).unwrap();
+        assert!(session.device().is_some());
+        assert_eq!(session.staged_identity().unwrap(), None);
+        assert!(session.commit_staged_identity().is_err());
+
+        let again = session.stage_identity_from_root_for(&root, &SERVER_KEY, ACCOUNT, LAPTOP).unwrap();
+        assert_eq!(again.user_identity_key, staged.user_identity_key);
+        assert_ne!(again.device_signature_key, staged.device_signature_key);
+        assert_eq!(session.staged_identity().unwrap(), Some(again.clone()));
+        assert_eq!(session.commit_staged_identity().unwrap(), again);
+        assert_eq!(session.device(), Some(&again));
+    }
+
+    /// Discard removes the rows before the key pair, so a discarded identity leaves nothing behind
+    /// that could block staging.
+    #[test]
+    fn discard_then_stage_works() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("store.db");
+        let key = [8u8; 32];
+        let root = RootSecret::generate();
+        let session = Session::open(&path, &key).unwrap();
+        let first = session.stage_identity_from_root_for(&root, &SERVER_KEY, ACCOUNT, PHONE).unwrap();
+        session.discard_staged_identity().unwrap();
+        assert_eq!(session.staged_identity().unwrap(), None);
+        assert!(session.store().get_meta(META_STAGED_DEVICE_KEY).unwrap().is_none());
+        assert!(session.store().get_meta(META_STAGED_CERTIFICATE).unwrap().is_none());
+        let second = session.stage_identity_from_root_for(&root, &SERVER_KEY, ACCOUNT, PHONE).unwrap();
+        assert_eq!(second.user_identity_key, first.user_identity_key);
+        assert_eq!(session.staged_identity().unwrap(), Some(second));
+    }
 }

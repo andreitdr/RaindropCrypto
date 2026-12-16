@@ -23,13 +23,15 @@ user's identity key trips the pin.
 
 | Field | Meaning |
 |---|---|
-| `user_id`, `device_id` | Text (UUIDs in practice; the server refuses anything else) |
+| `user_id`, `device_id` | UUIDs as text, only in the canonical form: 36 characters, lower-case hex, hyphens at 8, 13, 18 and 23 |
 | `device_signature_key` | The device's Ed25519 MLS signature public key |
 | `user_identity_key` | The identity key that signed this. Carried so a verifier can pin it on first sight; it is only trusted after being compared with the pin |
 | `created_at_unix` | Seconds |
 | `signature` | Ed25519 over `context ‖ version ‖ every field above`, each field length-prefixed |
 
-`verify()` checks the signature against the identity key the certificate carries (`verify_strict`). It
+`verify()` checks that both ids are canonical (`Verification` otherwise; `certify_device` makes no other)
+and the signature against the identity key the certificate carries (`verify_strict`). Pins are kept by the
+exact id, so another spelling of somebody's id would be a second, unpinned copy of them. It
 answers "is this certificate internally consistent", not "is this the right person". That second
 question is the validator's. The byte layout is in [Wire contracts](wire-contracts.md#device-certificate).
 
@@ -38,7 +40,7 @@ question is the validator's. The byte layout is in [Wire contracts](wire-contrac
 `validation.rs` is the one place a member's credential is judged.
 
 - **`certificate_of(credential, signature_key)`** reads the certificate out of a credential and checks
-  that it is well formed, is about *this leaf's* signature key, and verifies. Only `BasicCredential`s
+  that it is well formed, is about *this leaf's* signature key, and verifies (canonical ids included). Only `BasicCredential`s
   are accepted.
 - **`CredentialValidator`** is the trait: `validate(&self, credential, signature_key) ->
   Result<DeviceCertificate>`.
@@ -52,8 +54,8 @@ question is the validator's. The byte layout is in [Wire contracts](wire-contrac
 | Where | What is checked |
 |---|---|
 | `add_members` | Each key package's leaf, before anything is committed |
-| `join_from_welcome` | Every member of the staged group, before it is joined |
-| `join_by_external_commit` | Every existing member (other than itself) of the group joined; on a refusal the group is deleted again, since OpenMLS has already stored it |
+| `join_from_welcome` | Every member of the staged group, before it is joined (this person's own leaves under [another key](#replacing-the-identity) let pass) |
+| `join_by_external_commit` | Every existing member (other than itself) of the group joined; on a refusal the group is deleted again, since OpenMLS has already stored it. This person's own leaves under [another key](#replacing-the-identity) are let pass |
 | `process` | The sender of an application message; every added device, updated leaf and the committer's new leaf in an incoming commit. See [Refused after decryption](#refused-after-decryption) for what a refusal here costs |
 
 ### Pins
@@ -67,7 +69,11 @@ Pins live in the encrypted [local store](local-store.md) (`rd_peer_identities`).
   new safety number.
 - `mark_verified` records that the user compared safety numbers and they matched. It needs the exact key,
   so it cannot confirm a key that has since changed.
-- A user's **own** identity key is pinned and marked verified when the identity is installed.
+- A user's **own** identity key is pinned and marked verified when the identity is installed, and again
+  when a [staged identity](#replacing-the-identity) is committed (which replaces the pin). Nothing else
+  moves it: `accept_changed_identity` refuses any other key for this device's own user (`Verification`),
+  `import_pins` passes it over, `pending_identity_changes` never lists it, and opening a store puts it
+  back to the device's own key if it is anything else.
 
 `IdentityChanged` is never resolved silently. It carries everything the client needs to put the change in
 front of the user and to accept it: `IdentityChanged { user_id, pinned_key, presented_key }`, where
@@ -92,7 +98,7 @@ ratchet update is stored as `process_message` returns. A refusal at that point c
   under any other key stay held. A change the user never accepts leaves its messages held — nothing
   deletes them on a timer — until the group is deleted (`delete_group`) or the store is.
 - **Any other refusal of an application message** (`Verification`: a certificate that does not verify, a
-  sender not in the group) is returned as before, holding nothing. It is not a decision the user could
+  sender not in the group, this device's own user under another identity key) is returned as before, holding nothing. It is not a decision the user could
   reverse.
 - **A commit that fails any check** (`IdentityChanged` or `Verification`) **takes the device out of the
   group.** The commit cannot be processed again and every later commit builds on it, so the group would
@@ -165,6 +171,23 @@ the key. `Session::sign_session_challenge(nonce)` signs
 this). The server checks it against the device key in the certificate it stored. The prefix means the
 signature is good for nothing else. The server side, including which actions need a bound session, is
 in the server's [E2EE doc](../../RaindropServer/docs/e2ee.md).
+
+## Replacing the identity
+
+When the person replaces their root ([Root identity](root-identity.md#replacing-the-identity)) the new
+identity key differs from the one every contact has pinned, so contacts meet `IdentityChanged` as for any
+changed key and decide for themselves; nothing here accepts a key for them.
+
+On the device itself `Session::stage_identity_from_root_for` prepares the new certificate beside the old,
+and `commit_staged_identity` switches once the server has accepted it. A commit keeps the message cache,
+held messages and pins, resets every group's MLS state (the device's place in it was the old identity's;
+the caller joins each again). A device knows its own identity key for certain, so **any leaf with its own
+user id and another identity key is one to remove**; nothing has to be recorded, and a freshly paired
+device knows it too. A join lets such leaves pass, where a contact's changed key is refused, because those
+old devices stay in a channel's group until somebody commits their removal and that may have to be this
+device. The caller removes them (`retired_members`, `remove_members`) before it sends. Nothing sent *from*
+such a leaf is accepted, and neither is a commit that adds one. The one key not counted is the one staged
+on this device: those leaves are the person's new devices, and until the commit a join past them is refused.
 
 ## Creating an identity
 

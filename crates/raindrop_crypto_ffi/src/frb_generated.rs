@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
                     default_rust_auto_opaque = RustAutoOpaqueMoi,
                 );
                 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-                pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1758062540;
+                pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -551538531;
             
 
 // Section: executor
@@ -107,6 +107,24 @@ let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decod
         }
         let api_that_guard = api_that_guard.unwrap();
  let output_ok = crate::api::session::CryptoSession::cached_messages(&*api_that_guard, api_group_id, api_before_unix_ms, api_limit)?;   std::result::Result::Ok(output_ok)
+                    })())
+                } })
+            }fn wire__crate__api__session__CryptoSession_commit_staged_identity_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
+                FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec,_,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "CryptoSession_commit_staged_identity", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CryptoSession>>>::sse_decode(&mut deserializer);deserializer.end(); move |context|  {
+                    transform_result_sse::<_, crate::api::session::CryptoFailure>((move ||  {
+                        let mut api_that_guard = None;
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
+        for i in decode_indices_ {
+            match i {
+                0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                _ => unreachable!(),
+            }
+        }
+        let api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::api::session::CryptoSession::commit_staged_identity(&*api_that_guard)?;   std::result::Result::Ok(output_ok)
                     })())
                 } })
             }fn wire__crate__api__session__CryptoSession_create_group_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
@@ -245,6 +263,24 @@ let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decod
         }
         let api_that_guard = api_that_guard.unwrap();
  let output_ok = crate::api::session::CryptoSession::discard_pending_commit(&*api_that_guard, api_group_id)?;   std::result::Result::Ok(output_ok)
+                    })())
+                } })
+            }fn wire__crate__api__session__CryptoSession_discard_staged_identity_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
+                FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec,_,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "CryptoSession_discard_staged_identity", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CryptoSession>>>::sse_decode(&mut deserializer);deserializer.end(); move |context|  {
+                    transform_result_sse::<_, crate::api::session::CryptoFailure>((move ||  {
+                        let mut api_that_guard = None;
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
+        for i in decode_indices_ {
+            match i {
+                0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                _ => unreachable!(),
+            }
+        }
+        let api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::api::session::CryptoSession::discard_staged_identity(&*api_that_guard)?;   std::result::Result::Ok(output_ok)
                     })())
                 } })
             }fn wire__crate__api__session__CryptoSession_encrypt_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
@@ -764,6 +800,25 @@ let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decod
  let output_ok = crate::api::session::CryptoSession::reset_group(&*api_that_guard, api_group_id)?;   std::result::Result::Ok(output_ok)
                     })())
                 } })
+            }fn wire__crate__api__session__CryptoSession_retired_members_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
+                FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec,_,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "CryptoSession_retired_members", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CryptoSession>>>::sse_decode(&mut deserializer);
+let api_group_id = <Vec<u8>>::sse_decode(&mut deserializer);deserializer.end(); move |context|  {
+                    transform_result_sse::<_, crate::api::session::CryptoFailure>((move ||  {
+                        let mut api_that_guard = None;
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
+        for i in decode_indices_ {
+            match i {
+                0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                _ => unreachable!(),
+            }
+        }
+        let api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::api::session::CryptoSession::retired_members(&*api_that_guard, api_group_id)?;   std::result::Result::Ok(output_ok)
+                    })())
+                } })
             }fn wire__crate__api__session__CryptoSession_search_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec,_,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "CryptoSession_search", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal }, move || {
             let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
@@ -865,6 +920,26 @@ let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decod
  let output_ok = crate::api::session::CryptoSession::sign_auth_challenge(&*api_that_guard, api_server_key, api_nonce)?;   std::result::Result::Ok(output_ok)
                     })())
                 } })
+            }fn wire__crate__api__session__CryptoSession_sign_auth_challenge_staged_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
+                FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec,_,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "CryptoSession_sign_auth_challenge_staged", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CryptoSession>>>::sse_decode(&mut deserializer);
+let api_server_key = <Vec<u8>>::sse_decode(&mut deserializer);
+let api_nonce = <Vec<u8>>::sse_decode(&mut deserializer);deserializer.end(); move |context|  {
+                    transform_result_sse::<_, crate::api::session::CryptoFailure>((move ||  {
+                        let mut api_that_guard = None;
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
+        for i in decode_indices_ {
+            match i {
+                0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                _ => unreachable!(),
+            }
+        }
+        let api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::api::session::CryptoSession::sign_auth_challenge_staged(&*api_that_guard, api_server_key, api_nonce)?;   std::result::Result::Ok(output_ok)
+                    })())
+                } })
             }fn wire__crate__api__session__CryptoSession_sign_message_attestation_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec,_,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "CryptoSession_sign_message_attestation", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal }, move || {
             let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
@@ -920,6 +995,46 @@ let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decod
         }
         let api_that_guard = api_that_guard.unwrap();
  let output_ok = crate::api::session::CryptoSession::sign_session_challenge(&*api_that_guard, api_nonce)?;   std::result::Result::Ok(output_ok)
+                    })())
+                } })
+            }fn wire__crate__api__session__CryptoSession_stage_identity_from_root_for_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
+                FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec,_,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "CryptoSession_stage_identity_from_root_for", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CryptoSession>>>::sse_decode(&mut deserializer);
+let api_root = <Vec<u8>>::sse_decode(&mut deserializer);
+let api_server_key = <Vec<u8>>::sse_decode(&mut deserializer);
+let api_user_id = <String>::sse_decode(&mut deserializer);
+let api_device_id = <String>::sse_decode(&mut deserializer);deserializer.end(); move |context|  {
+                    transform_result_sse::<_, crate::api::session::CryptoFailure>((move ||  {
+                        let mut api_that_guard = None;
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
+        for i in decode_indices_ {
+            match i {
+                0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                _ => unreachable!(),
+            }
+        }
+        let api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::api::session::CryptoSession::stage_identity_from_root_for(&*api_that_guard, api_root, api_server_key, api_user_id, api_device_id)?;   std::result::Result::Ok(output_ok)
+                    })())
+                } })
+            }fn wire__crate__api__session__CryptoSession_staged_identity_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
+                FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec,_,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "CryptoSession_staged_identity", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CryptoSession>>>::sse_decode(&mut deserializer);deserializer.end(); move |context|  {
+                    transform_result_sse::<_, crate::api::session::CryptoFailure>((move ||  {
+                        let mut api_that_guard = None;
+let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
+        for i in decode_indices_ {
+            match i {
+                0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                _ => unreachable!(),
+            }
+        }
+        let api_that_guard = api_that_guard.unwrap();
+ let output_ok = crate::api::session::CryptoSession::staged_identity(&*api_that_guard)?;   std::result::Result::Ok(output_ok)
                     })())
                 } })
             }fn wire__crate__api__identity__approve_pairing_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
@@ -1035,6 +1150,18 @@ let api_output_path = <String>::sse_decode(&mut deserializer);deserializer.end()
                          let output_ok = Ok::<_, ()>({ crate::api::init_app(); })?;   std::result::Result::Ok(output_ok)
                     })())
                 } })
+            }fn wire__crate__api__identity__new_recovery_authority_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
+                FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec,_,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "new_recovery_authority", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_recipient = <Vec<u8>>::sse_decode(&mut deserializer);
+let api_seed = <Vec<u8>>::sse_decode(&mut deserializer);
+let api_server_key = <Vec<u8>>::sse_decode(&mut deserializer);
+let api_user_id = <String>::sse_decode(&mut deserializer);deserializer.end(); move |context|  {
+                    transform_result_sse::<_, crate::api::session::CryptoFailure>((move ||  {
+                         let output_ok = crate::api::identity::new_recovery_authority(api_recipient, api_seed, api_server_key, api_user_id)?;   std::result::Result::Ok(output_ok)
+                    })())
+                } })
             }fn wire__crate__api__identity__new_recovery_key_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec,_,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "new_recovery_key", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal }, move || {
             let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
@@ -1106,6 +1233,16 @@ let api_commitment = <Vec<u8>>::sse_decode(&mut deserializer);deserializer.end()
                          let output_ok = crate::api::identity::read_pairing_offer(api_offer, api_commitment)?;   std::result::Result::Ok(output_ok)
                     })())
                 } })
+            }fn wire__crate__api__identity__recovery_authority_lookup_id_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
+                FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec,_,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "recovery_authority_lookup_id", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_seed = <Vec<u8>>::sse_decode(&mut deserializer);
+let api_server_key = <Vec<u8>>::sse_decode(&mut deserializer);deserializer.end(); move |context|  {
+                    transform_result_sse::<_, crate::api::session::CryptoFailure>((move ||  {
+                         let output_ok = crate::api::identity::recovery_authority_lookup_id(api_seed, api_server_key)?;   std::result::Result::Ok(output_ok)
+                    })())
+                } })
             }fn wire__crate__api__identity__recovery_lookup_id_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec,_,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "recovery_lookup_id", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal }, move || {
             let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
@@ -1114,6 +1251,15 @@ let api_commitment = <Vec<u8>>::sse_decode(&mut deserializer);deserializer.end()
 let api_server_key = <Vec<u8>>::sse_decode(&mut deserializer);deserializer.end(); move |context|  {
                     transform_result_sse::<_, crate::api::session::CryptoFailure>((move ||  {
                          let output_ok = crate::api::identity::recovery_lookup_id(api_seed, api_server_key)?;   std::result::Result::Ok(output_ok)
+                    })())
+                } })
+            }fn wire__crate__api__identity__recovery_recipient_from_words_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
+                FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec,_,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "recovery_recipient_from_words", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_words = <String>::sse_decode(&mut deserializer);deserializer.end(); move |context|  {
+                    transform_result_sse::<_, crate::api::session::CryptoFailure>((move ||  {
+                         let output_ok = crate::api::identity::recovery_recipient_from_words(api_words)?;   std::result::Result::Ok(output_ok)
                     })())
                 } })
             }fn wire__crate__api__identity__recovery_seed_from_words_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
@@ -1177,6 +1323,34 @@ let api_plaintext = <Vec<u8>>::sse_decode(&mut deserializer);deserializer.end();
 let api_pin = <String>::sse_decode(&mut deserializer);deserializer.end(); move |context|  {
                     transform_result_sse::<_, crate::api::session::CryptoFailure>((move ||  {
                          let output_ok = crate::api::identity::seal_with_pin(api_plaintext, api_pin)?;   std::result::Result::Ok(output_ok)
+                    })())
+                } })
+            }fn wire__crate__api__identity__sign_authority_rotation_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
+                FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec,_,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "sign_authority_rotation", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_words = <String>::sse_decode(&mut deserializer);
+let api_current = <crate::api::identity::RecoveryAuthority>::sse_decode(&mut deserializer);
+let api_server_key = <Vec<u8>>::sse_decode(&mut deserializer);
+let api_user_id = <String>::sse_decode(&mut deserializer);
+let api_next = <crate::api::identity::RecoveryAuthority>::sse_decode(&mut deserializer);deserializer.end(); move |context|  {
+                    transform_result_sse::<_, crate::api::session::CryptoFailure>((move ||  {
+                         let output_ok = crate::api::identity::sign_authority_rotation(api_words, api_current, api_server_key, api_user_id, api_next)?;   std::result::Result::Ok(output_ok)
+                    })())
+                } })
+            }fn wire__crate__api__identity__sign_identity_replacement_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
+                FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec,_,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "sign_identity_replacement", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_words = <String>::sse_decode(&mut deserializer);
+let api_current = <crate::api::identity::RecoveryAuthority>::sse_decode(&mut deserializer);
+let api_server_key = <Vec<u8>>::sse_decode(&mut deserializer);
+let api_user_id = <String>::sse_decode(&mut deserializer);
+let api_nonce = <Vec<u8>>::sse_decode(&mut deserializer);
+let api_certificate = <Vec<u8>>::sse_decode(&mut deserializer);
+let api_next = <crate::api::identity::RecoveryAuthority>::sse_decode(&mut deserializer);deserializer.end(); move |context|  {
+                    transform_result_sse::<_, crate::api::session::CryptoFailure>((move ||  {
+                         let output_ok = crate::api::identity::sign_identity_replacement(api_words, api_current, api_server_key, api_user_id, api_nonce, api_certificate, api_next)?;   std::result::Result::Ok(output_ok)
                     })())
                 } })
             }fn wire__crate__api__video__video_effects_capabilities_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
@@ -1436,7 +1610,8 @@ return crate::api::session::GroupMember{leaf_index: var_leafIndex, user_id: var_
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut var_words = <String>::sse_decode(deserializer);
 let mut var_seed = <Vec<u8>>::sse_decode(deserializer);
-return crate::api::identity::NewRecovery{words: var_words, seed: var_seed};}
+let mut var_recipient = <Vec<u8>>::sse_decode(deserializer);
+return crate::api::identity::NewRecovery{words: var_words, seed: var_seed, recipient: var_recipient};}
                 }
                 
                 impl SseDecode for Option<String> {
@@ -1571,6 +1746,14 @@ let mut var_removedSelf = <bool>::sse_decode(deserializer);
 return crate::api::session::ProcessedMessage{kind: var_kind, group_id: var_groupId, epoch: var_epoch, sender: var_sender, payload: var_payload, added: var_added, removed: var_removed, removed_self: var_removedSelf};}
                 }
                 
+                impl SseDecode for crate::api::identity::RecoveryAuthority {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut var_lookupId = <String>::sse_decode(deserializer);
+let mut var_publicKey = <Vec<u8>>::sse_decode(deserializer);
+let mut var_sealedKey = <Vec<u8>>::sse_decode(deserializer);
+return crate::api::identity::RecoveryAuthority{lookup_id: var_lookupId, public_key: var_publicKey, sealed_key: var_sealedKey};}
+                }
+                
                 impl SseDecode for crate::api::attachment::SealedAttachment {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut var_key = <Vec<u8>>::sse_decode(deserializer);
@@ -1685,76 +1868,87 @@ return crate::api::video::VideoFailure{kind: var_kind, message: var_message};}
                         1 => wire__crate__api__session__CryptoSession_accept_changed_identity_impl(port, ptr, rust_vec_len, data_len),
 2 => wire__crate__api__session__CryptoSession_add_members_impl(port, ptr, rust_vec_len, data_len),
 3 => wire__crate__api__session__CryptoSession_cached_messages_impl(port, ptr, rust_vec_len, data_len),
-4 => wire__crate__api__session__CryptoSession_create_group_impl(port, ptr, rust_vec_len, data_len),
-5 => wire__crate__api__session__CryptoSession_create_identity_impl(port, ptr, rust_vec_len, data_len),
-6 => wire__crate__api__session__CryptoSession_create_identity_from_root_impl(port, ptr, rust_vec_len, data_len),
-7 => wire__crate__api__session__CryptoSession_create_identity_from_root_for_impl(port, ptr, rust_vec_len, data_len),
-8 => wire__crate__api__session__CryptoSession_delete_group_impl(port, ptr, rust_vec_len, data_len),
-9 => wire__crate__api__session__CryptoSession_device_impl(port, ptr, rust_vec_len, data_len),
-10 => wire__crate__api__session__CryptoSession_discard_pending_commit_impl(port, ptr, rust_vec_len, data_len),
-11 => wire__crate__api__session__CryptoSession_encrypt_impl(port, ptr, rust_vec_len, data_len),
-12 => wire__crate__api__session__CryptoSession_epoch_impl(port, ptr, rust_vec_len, data_len),
-13 => wire__crate__api__session__CryptoSession_export_pins_impl(port, ptr, rust_vec_len, data_len),
-14 => wire__crate__api__session__CryptoSession_export_secret_impl(port, ptr, rust_vec_len, data_len),
-15 => wire__crate__api__session__CryptoSession_forget_expired_messages_impl(port, ptr, rust_vec_len, data_len),
-16 => wire__crate__api__session__CryptoSession_forget_message_impl(port, ptr, rust_vec_len, data_len),
-17 => wire__crate__api__session__CryptoSession_forget_messages_sent_before_impl(port, ptr, rust_vec_len, data_len),
-18 => wire__crate__api__session__CryptoSession_generate_key_packages_impl(port, ptr, rust_vec_len, data_len),
-19 => wire__crate__api__session__CryptoSession_group_info_impl(port, ptr, rust_vec_len, data_len),
-20 => wire__crate__api__session__CryptoSession_has_group_impl(port, ptr, rust_vec_len, data_len),
-21 => wire__crate__api__session__CryptoSession_import_pins_impl(port, ptr, rust_vec_len, data_len),
-22 => wire__crate__api__session__CryptoSession_index_for_search_impl(port, ptr, rust_vec_len, data_len),
-23 => wire__crate__api__session__CryptoSession_join_by_external_commit_impl(port, ptr, rust_vec_len, data_len),
-24 => wire__crate__api__session__CryptoSession_join_from_welcome_impl(port, ptr, rust_vec_len, data_len),
-25 => wire__crate__api__session__CryptoSession_mark_verified_impl(port, ptr, rust_vec_len, data_len),
-26 => wire__crate__api__session__CryptoSession_members_impl(port, ptr, rust_vec_len, data_len),
-27 => wire__crate__api__session__CryptoSession_merge_pending_commit_impl(port, ptr, rust_vec_len, data_len),
-28 => wire__crate__api__session__CryptoSession_open_impl(port, ptr, rust_vec_len, data_len),
-29 => wire__crate__api__session__CryptoSession_pending_identity_changes_impl(port, ptr, rust_vec_len, data_len),
-30 => wire__crate__api__session__CryptoSession_pinned_identity_impl(port, ptr, rust_vec_len, data_len),
-31 => wire__crate__api__session__CryptoSession_process_impl(port, ptr, rust_vec_len, data_len),
-32 => wire__crate__api__session__CryptoSession_profile_key_impl(port, ptr, rust_vec_len, data_len),
-33 => wire__crate__api__session__CryptoSession_receive_message_impl(port, ptr, rust_vec_len, data_len),
-34 => wire__crate__api__session__CryptoSession_remember_profile_key_impl(port, ptr, rust_vec_len, data_len),
-35 => wire__crate__api__session__CryptoSession_remember_sent_impl(port, ptr, rust_vec_len, data_len),
-36 => wire__crate__api__session__CryptoSession_remove_members_impl(port, ptr, rust_vec_len, data_len),
-37 => wire__crate__api__session__CryptoSession_reset_group_impl(port, ptr, rust_vec_len, data_len),
-38 => wire__crate__api__session__CryptoSession_search_impl(port, ptr, rust_vec_len, data_len),
-39 => wire__crate__api__session__CryptoSession_search_pending_impl(port, ptr, rust_vec_len, data_len),
-40 => wire__crate__api__session__CryptoSession_self_update_impl(port, ptr, rust_vec_len, data_len),
-41 => wire__crate__api__session__CryptoSession_set_message_expiry_impl(port, ptr, rust_vec_len, data_len),
-42 => wire__crate__api__session__CryptoSession_sign_auth_challenge_impl(port, ptr, rust_vec_len, data_len),
-43 => wire__crate__api__session__CryptoSession_sign_message_attestation_impl(port, ptr, rust_vec_len, data_len),
-44 => wire__crate__api__session__CryptoSession_sign_message_attestation_v2_impl(port, ptr, rust_vec_len, data_len),
-45 => wire__crate__api__session__CryptoSession_sign_session_challenge_impl(port, ptr, rust_vec_len, data_len),
-46 => wire__crate__api__identity__approve_pairing_impl(port, ptr, rust_vec_len, data_len),
-48 => wire__crate__api__identity__begin_pairing_impl(port, ptr, rust_vec_len, data_len),
-49 => wire__crate__api__identity__complete_pairing_impl(port, ptr, rust_vec_len, data_len),
-50 => wire__crate__api__attachment__decrypt_attachment_bytes_impl(port, ptr, rust_vec_len, data_len),
-51 => wire__crate__api__attachment__decrypt_attachment_file_impl(port, ptr, rust_vec_len, data_len),
-52 => wire__crate__api__identity__derive_account_impl(port, ptr, rust_vec_len, data_len),
-53 => wire__crate__api__identity__derive_profile_key_impl(port, ptr, rust_vec_len, data_len),
-54 => wire__crate__api__attachment__encrypt_attachment_bytes_impl(port, ptr, rust_vec_len, data_len),
-55 => wire__crate__api__attachment__encrypt_attachment_file_impl(port, ptr, rust_vec_len, data_len),
-56 => wire__crate__api__init_app_impl(port, ptr, rust_vec_len, data_len),
-57 => wire__crate__api__identity__new_recovery_key_impl(port, ptr, rust_vec_len, data_len),
-58 => wire__crate__api__identity__new_root_secret_impl(port, ptr, rust_vec_len, data_len),
-59 => wire__crate__api__identity__open_profile_impl(port, ptr, rust_vec_len, data_len),
-60 => wire__crate__api__identity__open_root_impl(port, ptr, rust_vec_len, data_len),
-61 => wire__crate__api__identity__open_vault_impl(port, ptr, rust_vec_len, data_len),
-62 => wire__crate__api__identity__open_with_pin_impl(port, ptr, rust_vec_len, data_len),
-63 => wire__crate__api__identity__read_pairing_offer_impl(port, ptr, rust_vec_len, data_len),
-64 => wire__crate__api__identity__recovery_lookup_id_impl(port, ptr, rust_vec_len, data_len),
-65 => wire__crate__api__identity__recovery_seed_from_words_impl(port, ptr, rust_vec_len, data_len),
-67 => wire__crate__api__identity__seal_profile_impl(port, ptr, rust_vec_len, data_len),
-68 => wire__crate__api__identity__seal_root_impl(port, ptr, rust_vec_len, data_len),
-69 => wire__crate__api__identity__seal_vault_impl(port, ptr, rust_vec_len, data_len),
-70 => wire__crate__api__identity__seal_with_pin_impl(port, ptr, rust_vec_len, data_len),
-72 => wire__crate__api__video__video_effects_create_impl(port, ptr, rust_vec_len, data_len),
-73 => wire__crate__api__video__video_effects_destroy_impl(port, ptr, rust_vec_len, data_len),
-75 => wire__crate__api__video__video_effects_set_background_file_impl(port, ptr, rust_vec_len, data_len),
-76 => wire__crate__api__video__video_effects_stats_impl(port, ptr, rust_vec_len, data_len),
-77 => wire__crate__api__video__video_effects_update_impl(port, ptr, rust_vec_len, data_len),
+4 => wire__crate__api__session__CryptoSession_commit_staged_identity_impl(port, ptr, rust_vec_len, data_len),
+5 => wire__crate__api__session__CryptoSession_create_group_impl(port, ptr, rust_vec_len, data_len),
+6 => wire__crate__api__session__CryptoSession_create_identity_impl(port, ptr, rust_vec_len, data_len),
+7 => wire__crate__api__session__CryptoSession_create_identity_from_root_impl(port, ptr, rust_vec_len, data_len),
+8 => wire__crate__api__session__CryptoSession_create_identity_from_root_for_impl(port, ptr, rust_vec_len, data_len),
+9 => wire__crate__api__session__CryptoSession_delete_group_impl(port, ptr, rust_vec_len, data_len),
+10 => wire__crate__api__session__CryptoSession_device_impl(port, ptr, rust_vec_len, data_len),
+11 => wire__crate__api__session__CryptoSession_discard_pending_commit_impl(port, ptr, rust_vec_len, data_len),
+12 => wire__crate__api__session__CryptoSession_discard_staged_identity_impl(port, ptr, rust_vec_len, data_len),
+13 => wire__crate__api__session__CryptoSession_encrypt_impl(port, ptr, rust_vec_len, data_len),
+14 => wire__crate__api__session__CryptoSession_epoch_impl(port, ptr, rust_vec_len, data_len),
+15 => wire__crate__api__session__CryptoSession_export_pins_impl(port, ptr, rust_vec_len, data_len),
+16 => wire__crate__api__session__CryptoSession_export_secret_impl(port, ptr, rust_vec_len, data_len),
+17 => wire__crate__api__session__CryptoSession_forget_expired_messages_impl(port, ptr, rust_vec_len, data_len),
+18 => wire__crate__api__session__CryptoSession_forget_message_impl(port, ptr, rust_vec_len, data_len),
+19 => wire__crate__api__session__CryptoSession_forget_messages_sent_before_impl(port, ptr, rust_vec_len, data_len),
+20 => wire__crate__api__session__CryptoSession_generate_key_packages_impl(port, ptr, rust_vec_len, data_len),
+21 => wire__crate__api__session__CryptoSession_group_info_impl(port, ptr, rust_vec_len, data_len),
+22 => wire__crate__api__session__CryptoSession_has_group_impl(port, ptr, rust_vec_len, data_len),
+23 => wire__crate__api__session__CryptoSession_import_pins_impl(port, ptr, rust_vec_len, data_len),
+24 => wire__crate__api__session__CryptoSession_index_for_search_impl(port, ptr, rust_vec_len, data_len),
+25 => wire__crate__api__session__CryptoSession_join_by_external_commit_impl(port, ptr, rust_vec_len, data_len),
+26 => wire__crate__api__session__CryptoSession_join_from_welcome_impl(port, ptr, rust_vec_len, data_len),
+27 => wire__crate__api__session__CryptoSession_mark_verified_impl(port, ptr, rust_vec_len, data_len),
+28 => wire__crate__api__session__CryptoSession_members_impl(port, ptr, rust_vec_len, data_len),
+29 => wire__crate__api__session__CryptoSession_merge_pending_commit_impl(port, ptr, rust_vec_len, data_len),
+30 => wire__crate__api__session__CryptoSession_open_impl(port, ptr, rust_vec_len, data_len),
+31 => wire__crate__api__session__CryptoSession_pending_identity_changes_impl(port, ptr, rust_vec_len, data_len),
+32 => wire__crate__api__session__CryptoSession_pinned_identity_impl(port, ptr, rust_vec_len, data_len),
+33 => wire__crate__api__session__CryptoSession_process_impl(port, ptr, rust_vec_len, data_len),
+34 => wire__crate__api__session__CryptoSession_profile_key_impl(port, ptr, rust_vec_len, data_len),
+35 => wire__crate__api__session__CryptoSession_receive_message_impl(port, ptr, rust_vec_len, data_len),
+36 => wire__crate__api__session__CryptoSession_remember_profile_key_impl(port, ptr, rust_vec_len, data_len),
+37 => wire__crate__api__session__CryptoSession_remember_sent_impl(port, ptr, rust_vec_len, data_len),
+38 => wire__crate__api__session__CryptoSession_remove_members_impl(port, ptr, rust_vec_len, data_len),
+39 => wire__crate__api__session__CryptoSession_reset_group_impl(port, ptr, rust_vec_len, data_len),
+40 => wire__crate__api__session__CryptoSession_retired_members_impl(port, ptr, rust_vec_len, data_len),
+41 => wire__crate__api__session__CryptoSession_search_impl(port, ptr, rust_vec_len, data_len),
+42 => wire__crate__api__session__CryptoSession_search_pending_impl(port, ptr, rust_vec_len, data_len),
+43 => wire__crate__api__session__CryptoSession_self_update_impl(port, ptr, rust_vec_len, data_len),
+44 => wire__crate__api__session__CryptoSession_set_message_expiry_impl(port, ptr, rust_vec_len, data_len),
+45 => wire__crate__api__session__CryptoSession_sign_auth_challenge_impl(port, ptr, rust_vec_len, data_len),
+46 => wire__crate__api__session__CryptoSession_sign_auth_challenge_staged_impl(port, ptr, rust_vec_len, data_len),
+47 => wire__crate__api__session__CryptoSession_sign_message_attestation_impl(port, ptr, rust_vec_len, data_len),
+48 => wire__crate__api__session__CryptoSession_sign_message_attestation_v2_impl(port, ptr, rust_vec_len, data_len),
+49 => wire__crate__api__session__CryptoSession_sign_session_challenge_impl(port, ptr, rust_vec_len, data_len),
+50 => wire__crate__api__session__CryptoSession_stage_identity_from_root_for_impl(port, ptr, rust_vec_len, data_len),
+51 => wire__crate__api__session__CryptoSession_staged_identity_impl(port, ptr, rust_vec_len, data_len),
+52 => wire__crate__api__identity__approve_pairing_impl(port, ptr, rust_vec_len, data_len),
+54 => wire__crate__api__identity__begin_pairing_impl(port, ptr, rust_vec_len, data_len),
+55 => wire__crate__api__identity__complete_pairing_impl(port, ptr, rust_vec_len, data_len),
+56 => wire__crate__api__attachment__decrypt_attachment_bytes_impl(port, ptr, rust_vec_len, data_len),
+57 => wire__crate__api__attachment__decrypt_attachment_file_impl(port, ptr, rust_vec_len, data_len),
+58 => wire__crate__api__identity__derive_account_impl(port, ptr, rust_vec_len, data_len),
+59 => wire__crate__api__identity__derive_profile_key_impl(port, ptr, rust_vec_len, data_len),
+60 => wire__crate__api__attachment__encrypt_attachment_bytes_impl(port, ptr, rust_vec_len, data_len),
+61 => wire__crate__api__attachment__encrypt_attachment_file_impl(port, ptr, rust_vec_len, data_len),
+62 => wire__crate__api__init_app_impl(port, ptr, rust_vec_len, data_len),
+63 => wire__crate__api__identity__new_recovery_authority_impl(port, ptr, rust_vec_len, data_len),
+64 => wire__crate__api__identity__new_recovery_key_impl(port, ptr, rust_vec_len, data_len),
+65 => wire__crate__api__identity__new_root_secret_impl(port, ptr, rust_vec_len, data_len),
+66 => wire__crate__api__identity__open_profile_impl(port, ptr, rust_vec_len, data_len),
+67 => wire__crate__api__identity__open_root_impl(port, ptr, rust_vec_len, data_len),
+68 => wire__crate__api__identity__open_vault_impl(port, ptr, rust_vec_len, data_len),
+69 => wire__crate__api__identity__open_with_pin_impl(port, ptr, rust_vec_len, data_len),
+70 => wire__crate__api__identity__read_pairing_offer_impl(port, ptr, rust_vec_len, data_len),
+71 => wire__crate__api__identity__recovery_authority_lookup_id_impl(port, ptr, rust_vec_len, data_len),
+72 => wire__crate__api__identity__recovery_lookup_id_impl(port, ptr, rust_vec_len, data_len),
+73 => wire__crate__api__identity__recovery_recipient_from_words_impl(port, ptr, rust_vec_len, data_len),
+74 => wire__crate__api__identity__recovery_seed_from_words_impl(port, ptr, rust_vec_len, data_len),
+76 => wire__crate__api__identity__seal_profile_impl(port, ptr, rust_vec_len, data_len),
+77 => wire__crate__api__identity__seal_root_impl(port, ptr, rust_vec_len, data_len),
+78 => wire__crate__api__identity__seal_vault_impl(port, ptr, rust_vec_len, data_len),
+79 => wire__crate__api__identity__seal_with_pin_impl(port, ptr, rust_vec_len, data_len),
+80 => wire__crate__api__identity__sign_authority_rotation_impl(port, ptr, rust_vec_len, data_len),
+81 => wire__crate__api__identity__sign_identity_replacement_impl(port, ptr, rust_vec_len, data_len),
+83 => wire__crate__api__video__video_effects_create_impl(port, ptr, rust_vec_len, data_len),
+84 => wire__crate__api__video__video_effects_destroy_impl(port, ptr, rust_vec_len, data_len),
+86 => wire__crate__api__video__video_effects_set_background_file_impl(port, ptr, rust_vec_len, data_len),
+87 => wire__crate__api__video__video_effects_stats_impl(port, ptr, rust_vec_len, data_len),
+88 => wire__crate__api__video__video_effects_update_impl(port, ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
                 }
@@ -1767,10 +1961,10 @@ return crate::api::video::VideoFailure{kind: var_kind, message: var_message};}
                 ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
                     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
                     match func_id {
-                        47 => wire__crate__api__attachment__attachment_ciphertext_length_impl(ptr, rust_vec_len, data_len),
-66 => wire__crate__api__session__safety_number_impl(ptr, rust_vec_len, data_len),
-71 => wire__crate__api__video__video_effects_capabilities_impl(ptr, rust_vec_len, data_len),
-74 => wire__crate__api__video__video_effects_process_address_impl(ptr, rust_vec_len, data_len),
+                        53 => wire__crate__api__attachment__attachment_ciphertext_length_impl(ptr, rust_vec_len, data_len),
+75 => wire__crate__api__session__safety_number_impl(ptr, rust_vec_len, data_len),
+82 => wire__crate__api__video__video_effects_capabilities_impl(ptr, rust_vec_len, data_len),
+85 => wire__crate__api__video__video_effects_process_address_impl(ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
                 }
@@ -1922,7 +2116,8 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::session::GroupMember> for cra
                 fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
                     [
                     self.words.into_into_dart().into_dart(),
-self.seed.into_into_dart().into_dart()
+self.seed.into_into_dart().into_dart(),
+self.recipient.into_into_dart().into_dart()
                 ].into_dart()
                 }
             }
@@ -2052,6 +2247,22 @@ self.removed_self.into_into_dart().into_dart()
             impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::session::ProcessedMessage {}
 impl flutter_rust_bridge::IntoIntoDart<crate::api::session::ProcessedMessage> for crate::api::session::ProcessedMessage {
             fn into_into_dart(self) -> crate::api::session::ProcessedMessage {
+                self
+            }
+        }
+// Codec=Dco (DartCObject based), see doc to use other codecs
+            impl flutter_rust_bridge::IntoDart for crate::api::identity::RecoveryAuthority {
+                fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+                    [
+                    self.lookup_id.into_into_dart().into_dart(),
+self.public_key.into_into_dart().into_dart(),
+self.sealed_key.into_into_dart().into_dart()
+                ].into_dart()
+                }
+            }
+            impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::identity::RecoveryAuthority {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::identity::RecoveryAuthority> for crate::api::identity::RecoveryAuthority {
+            fn into_into_dart(self) -> crate::api::identity::RecoveryAuthority {
                 self
             }
         }
@@ -2359,7 +2570,8 @@ crate::api::session::CryptoFailureKind::Other => { 7 }
                 impl SseEncode for crate::api::identity::NewRecovery {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<String>::sse_encode(self.words, serializer);
-<Vec<u8>>::sse_encode(self.seed, serializer);}
+<Vec<u8>>::sse_encode(self.seed, serializer);
+<Vec<u8>>::sse_encode(self.recipient, serializer);}
                 }
                 
                 impl SseEncode for Option<String> {
@@ -2476,6 +2688,13 @@ crate::api::session::ProcessedKind::OwnMessage => { 3 }
 <Vec<crate::api::session::GroupMember>>::sse_encode(self.added, serializer);
 <Vec<crate::api::session::GroupMember>>::sse_encode(self.removed, serializer);
 <bool>::sse_encode(self.removed_self, serializer);}
+                }
+                
+                impl SseEncode for crate::api::identity::RecoveryAuthority {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<String>::sse_encode(self.lookup_id, serializer);
+<Vec<u8>>::sse_encode(self.public_key, serializer);
+<Vec<u8>>::sse_encode(self.sealed_key, serializer);}
                 }
                 
                 impl SseEncode for crate::api::attachment::SealedAttachment {
