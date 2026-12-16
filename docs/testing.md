@@ -26,19 +26,21 @@ debug build without it would make `cargo test` noticeably slower.
 
 ## What `cargo test` covers
 
-**`raindrop_crypto`, unit tests (58)** — one `#[cfg(test)] mod tests` per module:
+**`raindrop_crypto`, unit tests (67)** — one `#[cfg(test)] mod tests` per module:
 
 | Module | Covers |
 |---|---|
 | `attachment` | Round trips at every segment boundary; the length formula inverts exactly and rejects impossible lengths; fresh key and nonce per file; a flipped byte, a truncation at a segment boundary, reordered segments, a wrong key, version or expected hash are refused; failed file operations leave no output. See [Attachments](attachments.md#tests) |
+| `authority` | The words sign and the public half verifies; other words, and what a device keeps (the seed, the recipient) taken for words, open nothing (`BackupLocked`); an authority opens only for its own server, account and public key, and no flipped byte of the blob opens it; the signature covers every field; two servers get unrelated authorities |
 | `expiry` | A message is forgotten once its time has come and not before, and recording a time again replaces it; a forgotten message is gone from the search index too; everything sent before a time can be forgotten; deleting a message takes its expiry with it |
-| `identity` | A certificate round-trips and verifies; a tampered one does not; an identity survives being reconstructed from its secret; safety numbers are symmetric and depend on the keys |
+| `session` | A store whose staged key pair is gone (a discard cut short) opens, stages afresh, commits and discards; discard then stage works |
+| `identity` | A certificate round-trips and verifies; a tampered one does not; any id but a canonical lower-case UUID is refused, made or received; an identity survives being reconstructed from its secret; safety numbers are symmetric and depend on the keys |
 | `profile` | Every device with the root derives the same key for a server, and different servers and the vault key get different ones; a short server key and a key of the wrong length are refused; a sealed profile opens with its key for its owner, and not as another member's, under another key or after any change (`Verification`); the store keeps the latest key and says whether it is new |
 | `recovery` | The words round-trip to the same recovery key; words that are not a recovery key (a mistyped word, caught by the BIP-39 checksum) are refused |
 | `search` | Every message that enters the cache is queued once, also when released after an identity change; a store from before search queues its cache oldest first; every word matches in any order, ignoring case and accents, newest first; typed text is never FTS syntax; matches are marked; only the channels given are searched, in every generation of their group; file names are found; an edit counts only from the same author in the same channel, also when read before its message; a deleted or edited-away word is not found, indexed yet or not; taking back an edit brings back the earlier text; neither the index nor what left it can be read from the file |
 | `store` | A wrong key is refused (`StoreLocked`); the file on disk (database and WAL) contains no SQLite header or a known plaintext marker; identity pins refuse a changed key until explicitly replaced, and record verification; messages page newest-first; groups left for a changed identity are recorded per key (a second refusal replaces the first), cleared by that key or by deleting the group, and listed with the pin |
 
-**`raindrop_crypto`, integration tests (35 run, plus one `#[ignore]`d fixture printer; `tests/session.rs`)** — several devices, each with its own
+**`raindrop_crypto`, integration tests (44 run, plus two `#[ignore]`d fixture printers; `tests/session.rs`)** — several devices, each with its own
 encrypted store on disk, exchanging the bytes a delivery service would carry (no networking):
 
 - Two devices exchange messages
@@ -64,6 +66,17 @@ encrypted store on disk, exchanging the bytes a delivery service would carry (no
 - The echo of a pending `add_members` and `remove_members` commit still merges
 - Opening a store deletes the identity secret and the unfinished-link secrets older builds kept in it, and leaves the identity working
 - The session-challenge signature is plain Ed25519 by the device key
+- A staged identity changes nothing until committed: the device is still who it was, also after a restart; staging again for the same account and root returns the same one, another root replaces it, and discarding leaves nothing
+- Committing a staged identity keeps the cached messages and pins, leaves every group, and survives a restart; the device then joins by external commit while its old leaf is still in the group, finds that leaf (`retired_members`) and removes it, and a contact sees a changed key
+- A fresh device with no record of the old key joins a group still holding a stolen device, by external commit or Welcome, and finds its leaf; what the stolen device says is refused and not held, its key cannot be accepted, and once removed it cannot read what follows
+- A commit or key package adding a stolen device is refused, and is not listed as a pending change
+- To a contact the old key is a changed key like any other, and a contact's changed key still refuses the new device's join
+- A device with a staged identity does not take devices already on it for old ones; a pin left ahead by an interrupted commit is mended on opening
+- Pins from the vault never move the person's own
+- An id in another spelling (upper case) is refused for user and device, when making an identity and from a forged key package
+
+The ignored `print_auth_fixture` and `print_replacement_fixture` write the vectors the server's tests
+verify its sign-in and identity-replacement checks against ([Wire contracts](wire-contracts.md#recovery-authority-and-identity-replacement-signature)).
 
 Add new multi-device behaviour here; add single-module logic (a new format, a new validation rule) as a
 unit test beside the code it tests.

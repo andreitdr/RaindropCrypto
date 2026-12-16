@@ -3,8 +3,10 @@
 One person, one identity, on every device they pair and every server they join — with no central
 service and without any two servers being able to tell their accounts belong to the same person.
 
-Code: `root.rs`, `recovery.rs`, `pairing.rs`, and four `Session` methods (`create_identity_from_root` and
-`create_identity_from_root_for`, `sign_auth_challenge`, `export_pins` / `import_pins`). Bridge: `api/identity.rs`.
+Code: `root.rs`, `recovery.rs`, `pairing.rs`, `authority.rs` and a few `Session` methods
+(`create_identity_from_root` and `create_identity_from_root_for`, `sign_auth_challenge`, `export_pins` /
+`import_pins`, and the staged identity of [Replacing the identity](#replacing-the-identity)). Bridge:
+`api/identity.rs`.
 
 > **Status.** The core, its bridge functions and its tests are in place, and the server accepts the
 > sign-in signature and stores and relays the blobs (`RaindropServer/docs/e2ee.md`). The client is built on it
@@ -72,6 +74,10 @@ stay on the device. From the seed, per server:
 
 A wrong recovery key, a blob from another server and a damaged blob all fail as `BackupLocked`.
 
+The seed also gives the name of the [recovery authority](#replacing-the-identity)
+(`authority_lookup_id(server_key)`, context `raindrop/recovery/authority-lookup/v1\n`), which is not the
+sealed root's `lookup_id`, so that overwriting one does not hide the other.
+
 ## The vault
 
 `RootSecret::seal_vault(server_key, plaintext)` / `open_vault`. The plaintext is the client's own
@@ -90,6 +96,7 @@ weakened.
 ```text
 sealed root:  "RDRT" | version: u8 = 1 | nonce: 24 | ciphertext of the 32-byte root
 vault:        "RDVT" | version: u8 = 1 | nonce: 24 | ciphertext
+authority:    "RDRA" | version: u8 = 1 | sender_key: 32 | nonce: 24 | ciphertext of the 32-byte authority seed
 profile:      "RDPF" | version: u8 = 1 | nonce: 24 | ciphertext of the client's profile bytes
 PIN lock:     "RDPL" | version: u8 = 1 | memory_kib: u32 | iterations: u32 | parallelism: u32
                      | salt: 16 | nonce: 24 | ciphertext
@@ -157,8 +164,59 @@ sender key as associated data. The commitment is the first 16 bytes of
 `SHA-256("raindrop/device-pairing/v2\n" | offer)`. An all-zero shared secret is refused. Names and platforms are at most 64 bytes; they
 are chosen by the new device and are a label to recognise it by, never a reason to approve.
 
+## Replacing the identity
+
+Every paired device holds the root, the recovery seed and the authenticator's secret, but not the 24
+words. So a device stolen *unlocked* can prove everything its owner can except one thing, and that is what
+a **replacement of the identity** asks for: a new root on every server, with the same account id,
+username, roles and authorship. Code: `authority.rs`. Bridge: `api/identity.rs`, `api/session.rs`.
+
+- **The recipient.** The words make an X25519 key pair (`RecoveryKey::recipient`; HKDF context
+  `raindrop/recovery/authority/v1\n`). Devices keep the public half (`RecoveryRecipient`), which can
+  seal and not open. The bridge's `NewRecovery.recipient` and `recovery_recipient_from_words` give it.
+- **The authority.** For each server a device makes a random Ed25519 key (`RecoveryRecipient::new_authority`),
+  seals its seed to the recipient, and forgets it. The server keeps the public key, the sealed seed (the
+  `RDRA` blob above) and the lookup id the seed names, so a server joined later needs no words, and
+  nothing two servers hold can be linked. Sealing is X25519 with a fresh sender key, HKDF-SHA256 over the
+  shared secret (`info = "raindrop/recovery/authority-seal/v1\n" | sender_key | recipient`), then
+  XChaCha20-Poly1305 with the header, the server's identity key, the authority's public key and the account
+  id as associated data, so a server cannot pass one account's or one server's authority off as another's.
+- **The signature.** `RecoveryKey::sign_replacement` opens the authority the server holds and signs the
+  new identity ([format](wire-contracts.md#recovery-authority-and-identity-replacement-signature)). Words that are not the ones
+  it was sealed for, a sealed key that does not match the public key the server gave, and a damaged blob
+  are all `BackupLocked`. What a device keeps (the seed, the recipient) opens nothing; a test tries both
+  as if they were words.
+- **Rotating.** New words make a new recipient and a new authority, and `RecoveryKey::sign_rotation` has
+  the *current* words sign it in the old one's place (`Rotation`; [format](wire-contracts.md#recovery-authority-and-identity-replacement-signature)),
+  so the old words can no longer replace the identity on that server. The bridge's
+  `sign_authority_rotation` is its entry point; `BackupLocked` for words that are not the current ones.
+- **The staged identity.** `Session::stage_identity_from_root_for` makes the new device key and
+  certificate beside the current ones, which stay in force: the server may refuse or not answer.
+  Staging again for the same account and root returns what is staged, so a replacement whose reply was lost
+  can be settled by signing in with the key the server may already know (`sign_auth_challenge_staged`).
+  `commit_staged_identity` makes it the device's own once the server accepted it: every group's MLS state
+  and the key packages go (the caller joins each group again), and the message cache, held messages and
+  pins stay. `discard_staged_identity` drops it, its rows first and then its key pair, so a crash
+  part way leaves at worst an unused key pair. A crash part way through a commit leaves
+  it staged, and committing again finishes. Rows whose key pair is gone count as nothing staged, and
+  staging again overwrites them.
+- **Old devices in a group.** A group the person's old devices are still in cannot be joined if their leaves are
+  refused as an unknown key, and in a quiet channel nobody else may remove them first. So a join lets pass
+  *this person's own* leaves under any identity key but this device's, and the caller removes them
+  (`retired_members`, then `remove_members`) before it sends. No record of the old key is needed, so it
+  holds for a device paired afterwards as well. Nothing from such a leaf is accepted, the old key cannot be
+  accepted for oneself, and a contact's unknown key is still refused. See
+  [Identity & trust](identity-and-trust.md#replacing-the-identity).
+
 ## What this does not protect against
 
-Every paired device holds the root. A device that is stolen *unlocked* has the identity; revoking it on
-the servers stops its sessions but does not take the root back. The remedy is a new root and
-re-registration everywhere.
+Every paired device holds the root, so revoking a stolen device on the servers stops its sessions but does
+not take the root back. The remedy is a new root, which needs the words ([Replacing the
+identity](#replacing-the-identity)) and is not complete:
+
+- What the stolen device already holds stays readable: messages it cached, the contents of the groups it
+  was in.
+- Without the words nothing here can replace the identity; the server owner's claim code is the way.
+- Words made *after* the old ones were lost do not change the authorities on servers already joined;
+  those still answer to the words in force when they were made.
+- A server that is offline accepts the stolen device until it is reached.

@@ -52,7 +52,8 @@ impl UserIdentity {
         self.key.verifying_key().to_bytes()
     }
 
-    /// Vouches for one of this user's devices.
+    /// Vouches for one of this user's devices. Both ids must be canonical UUIDs, as for
+    /// [`DeviceCertificate::verify`].
     pub fn certify_device(
         &self,
         user_id: &str,
@@ -60,6 +61,8 @@ impl UserIdentity {
         device_signature_key: &[u8],
         created_at_unix: i64,
     ) -> Result<DeviceCertificate> {
+        check_id(user_id)?;
+        check_id(device_id)?;
         let mut certificate = DeviceCertificate {
             user_id: user_id.to_owned(),
             device_id: device_id.to_owned(),
@@ -88,9 +91,12 @@ pub struct DeviceCertificate {
 }
 
 impl DeviceCertificate {
-    /// Checks the signature against the identity key the certificate carries. Whether that key is
-    /// the *right* one is the caller's question — see [`crate::validation`].
+    /// Checks that both ids are canonical and the signature against the identity key the certificate
+    /// carries. Whether that key is the *right* one is the caller's question — see
+    /// [`crate::validation`].
     pub fn verify(&self) -> Result<()> {
+        check_id(&self.user_id)?;
+        check_id(&self.device_id)?;
         let key: &[u8; 32] = self
             .user_identity_key
             .as_slice()
@@ -152,6 +158,22 @@ impl DeviceCertificate {
             signature,
         })
     }
+}
+
+/// Refuses an id that is not a UUID in its one canonical spelling: 36 characters, lower-case hex,
+/// hyphens at 8, 13, 18 and 23. Identity keys are pinned by the exact text, while others (the
+/// server's parser, for one) read several spellings as the same person, so a second spelling would
+/// be a second, unpinned copy of somebody.
+pub(crate) fn check_id(id: &str) -> Result<()> {
+    let canonical = id.len() == 36
+        && id.bytes().enumerate().all(|(at, byte)| match at {
+            8 | 13 | 18 | 23 => byte == b'-',
+            _ => matches!(byte, b'0'..=b'9' | b'a'..=b'f'),
+        });
+    if !canonical {
+        return Err(CryptoError::Verification("an id is not a canonical lower-case UUID".into()));
+    }
+    Ok(())
 }
 
 fn write_field(out: &mut Vec<u8>, field: &[u8]) -> Result<()> {
@@ -224,10 +246,14 @@ fn half(user_id: &str, identity_key: &[u8]) -> String {
 mod tests {
     use super::*;
 
+    const USER: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    const DEVICE: &str = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+    const OTHER_DEVICE: &str = "7c9e6679-7425-40de-944b-e07fc1f90ae8";
+
     #[test]
     fn a_certificate_round_trips_and_verifies() {
         let identity = UserIdentity::generate();
-        let certificate = identity.certify_device("user-1", "device-1", &[9; 32], 1_700_000_000).unwrap();
+        let certificate = identity.certify_device(USER, DEVICE, &[9; 32], 1_700_000_000).unwrap();
 
         let decoded = DeviceCertificate::from_bytes(&certificate.to_bytes().unwrap()).unwrap();
         assert_eq!(decoded, certificate);
@@ -236,31 +262,60 @@ mod tests {
 
     #[test]
     fn an_over_long_identifier_is_malformed_not_a_panic() {
-        let identity = UserIdentity::generate();
-        let long = "x".repeat(u16::MAX as usize + 1);
-        assert!(matches!(
-            identity.certify_device(&long, "device-1", &[9; 32], 1),
-            Err(CryptoError::Malformed(_))
-        ));
-        assert!(matches!(
-            identity.certify_device("user-1", &long, &[9; 32], 1),
-            Err(CryptoError::Malformed(_))
-        ));
+        let certificate = UserIdentity::generate().certify_device(USER, DEVICE, &[9; 32], 1).unwrap();
+        let with_user = |length: usize| DeviceCertificate {
+            user_id: "x".repeat(length),
+            ..certificate.clone()
+        };
+        let long = with_user(u16::MAX as usize + 1);
+        assert!(matches!(long.to_bytes(), Err(CryptoError::Malformed(_))));
 
-        // The longest field that fits still certifies and round-trips.
-        let longest = "x".repeat(u16::MAX as usize);
-        let certificate = identity.certify_device(&longest, "device-1", &[9; 32], 1).unwrap();
-        assert_eq!(DeviceCertificate::from_bytes(&certificate.to_bytes().unwrap()).unwrap(), certificate);
+        // The longest field that fits still round-trips.
+        let longest = with_user(u16::MAX as usize);
+        assert_eq!(DeviceCertificate::from_bytes(&longest.to_bytes().unwrap()).unwrap(), longest);
+    }
+
+    #[test]
+    fn only_a_canonical_id_is_certified_or_accepted() {
+        let identity = UserIdentity::generate();
+        let refused = [
+            USER.to_uppercase(),
+            USER.replace('-', ""),
+            format!("{{{USER}}}"),
+            format!("{USER} "),
+            USER.replace('-', "0"),
+            USER.replacen('f', "g", 1),
+            "0f8fad5-bd9cb-469f-a165-70867728950e".into(),
+            // 36 bytes, though not 36 characters.
+            USER.replacen("0f", "é", 1),
+            String::new(),
+        ];
+        for id in refused {
+            for (user, device) in [(id.as_str(), DEVICE), (USER, id.as_str())] {
+                assert!(matches!(
+                    identity.certify_device(user, device, &[9; 32], 1),
+                    Err(CryptoError::Verification(_))
+                ));
+
+                // Properly signed by somebody who did not ask this code to.
+                let mut forged = identity.certify_device(USER, DEVICE, &[9; 32], 1).unwrap();
+                forged.user_id = user.into();
+                forged.device_id = device.into();
+                forged.signature = identity.key.sign(&forged.signed_bytes().unwrap()).to_bytes().to_vec();
+                let received = DeviceCertificate::from_bytes(&forged.to_bytes().unwrap()).unwrap();
+                assert!(matches!(received.verify(), Err(CryptoError::Verification(_))), "{id:?}");
+            }
+        }
     }
 
     #[test]
     fn a_tampered_certificate_does_not_verify() {
         let identity = UserIdentity::generate();
-        let mut certificate = identity.certify_device("user-1", "device-1", &[9; 32], 1).unwrap();
-        certificate.device_id = "device-2".into();
+        let mut certificate = identity.certify_device(USER, DEVICE, &[9; 32], 1).unwrap();
+        certificate.device_id = OTHER_DEVICE.into();
         assert!(certificate.verify().is_err());
 
-        let mut swapped = identity.certify_device("user-1", "device-1", &[9; 32], 1).unwrap();
+        let mut swapped = identity.certify_device(USER, DEVICE, &[9; 32], 1).unwrap();
         swapped.user_identity_key = UserIdentity::generate().public_key().to_vec();
         assert!(swapped.verify().is_err());
     }

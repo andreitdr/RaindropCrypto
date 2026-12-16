@@ -10,7 +10,7 @@ RaindropCrypto/
   rustfmt.toml            max_width = 120
   crates/
     raindrop_crypto/      the core (plain Rust, no Flutter)
-      src/                session, identity, validation, recovery, root, profile, pairing, store, provider, error, random
+      src/                session, identity, validation, recovery, root, authority, profile, pairing, store, provider, error, random
       tests/session.rs    multi-device integration tests
     raindrop_crypto_ffi/  the flutter_rust_bridge layer
       src/api/            hand-written: what Dart can call
@@ -25,7 +25,7 @@ RaindropCrypto/
 | Make and check identity keys, device certificates and safety numbers | Talk to a server. It never opens a socket |
 | Run MLS groups: create, add, remove, rekey, join, merge commits | Decide *when* a commit is accepted. The delivery service orders commits; the caller reports the outcome |
 | Encrypt and decrypt group messages, and keep the plaintext | Encode what is inside a message. The payload is opaque bytes; the client owns its format |
-| Seal and open the root, the vault and the pairing approval | Store them. The server holds the sealed blobs and cannot open them |
+| Seal and open the root, the vault, the pairing approval and the recovery authority | Store them. The server holds the sealed blobs and cannot open them |
 | Keep every private key in an encrypted local database | Choose or hold the database key. The client keeps the 32-byte key in the platform keystore |
 
 The client is the only caller of the code. What it needs from the server is described in the server's
@@ -41,6 +41,7 @@ The client is the only caller of the code. What it needs from the server is desc
 | `identity.rs` | `UserIdentity`, `DeviceCertificate`, `safety_number`. See [Identity & trust](identity-and-trust.md) |
 | `validation.rs` | `CredentialValidator`, `PinnedIdentityValidator`, `certificate_of` |
 | `recovery.rs` | `RecoveryKey`, the 24 BIP-39 words. See [Root identity, vault & pairing](root-identity.md) |
+| `authority.rs` | The recovery authority: `RecoveryRecipient`, `RecoveryAuthority`, `Replacement`, `Rotation` and `RecoveryKey::sign_replacement` / `sign_rotation`. See [Root identity](root-identity.md#replacing-the-identity) |
 | `profile.rs` | `RootSecret::profile_key`, `seal_profile`, `open_profile`, and the `Store` methods `remember_profile_key` and `profile_key`. See [Root identity](root-identity.md#profiles) |
 | `store.rs` | `Store`, `PinnedIdentity`, `CachedMessage`, `open_connection`. See [Local store](local-store.md) |
 | `search.rs` | The search index over the message cache: `SearchEntry`, `SearchHit`, and the `Store` methods `search_pending`, `index_for_search`, `search`. See [Local store](local-store.md#the-search-index) |
@@ -66,7 +67,7 @@ let ciphertext = session.encrypt(&group_id, b"hello")?;
 
 | Group | Methods |
 |---|---|
-| Identity | `create_identity`, `device` |
+| Identity | `create_identity`, `device`, and for replacing it `stage_identity_from_root_for`, `staged_identity`, `sign_auth_challenge_staged`, `commit_staged_identity`, `discard_staged_identity`, `retired_members` |
 | Session binding | `sign_session_challenge` |
 | Message attestations | `sign_message_attestation` (v1), `sign_message_attestation_v2` (a message carrying files) |
 | Key packages | `generate_key_packages` |

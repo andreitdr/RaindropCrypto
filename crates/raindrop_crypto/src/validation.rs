@@ -19,7 +19,7 @@ pub trait CredentialValidator {
 }
 
 /// Reads the certificate out of a credential and checks its internal consistency: well formed,
-/// about this leaf's key, and signed by the identity key it carries. It does *not* decide whether
+/// about this leaf's key, for canonical ids, and signed by the identity key it carries. It does *not* decide whether
 /// that identity key is the right one.
 pub fn certificate_of(credential: &Credential, signature_key: &[u8]) -> Result<DeviceCertificate> {
     let basic = BasicCredential::try_from(credential.clone())

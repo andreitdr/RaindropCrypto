@@ -32,7 +32,7 @@ What binds the three together is not code but byte formats: everything in
 | [Architecture overview](architecture-overview.md) | The two crates, every module, how a `Session` is used, what the core does and does not do |
 | [Identity & trust](identity-and-trust.md) | User identity keys, device certificates, credential validation and pinning, safety numbers, session binding |
 | [Groups & messages](groups-and-messages.md) | MLS groups, key packages, commits and epochs, joining, encrypting and receiving, the message cache, exported secrets |
-| [Root identity, vault & pairing](root-identity.md) | The one root secret, per-server accounts derived from it, passwordless sign-in signatures, the recovery seed, the vault, the app PIN, pairing a device |
+| [Root identity, vault & pairing](root-identity.md) | The one root secret, per-server accounts derived from it, passwordless sign-in signatures, the recovery seed, the vault, the app PIN, pairing a device, replacing the identity after a theft |
 | [Attachments](attachments.md) | Files: the per-file key, the chunked `raindrop/attachment/v1` format, the length contract with the server |
 | [Camera effects](video-effects.md) | Background blur and background replacement on a call's camera: the I420 frame boundary, the two clocks, the mask, the degradation ladder, the segmentation seam |
 | [Local store](local-store.md) | The SQLCipher database: what it holds, the tables, how it is opened, the search index |
@@ -56,7 +56,7 @@ What binds the three together is not code but byte formats: everything in
   [Wire contracts](wire-contracts.md) but has none of this code.
 - **What's implemented:** device identities and certificates, credential validation with identity
   pinning, safety numbers, session-binding signatures, message attestations, the root
-  identity with its recovery key, vault and pairing, the encrypted store with its message cache, MLS groups (add,
+  identity with its recovery key, vault and pairing, replacing the identity with the recovery words, the encrypted store with its message cache, MLS groups (add,
   remove, self-update, welcome, external join, commit merge/discard), message encrypt/decrypt, the
   chunked attachment format, and exported secrets for call keys.
 - **In use end to end:** the client drives each channel's MLS group through the server's
