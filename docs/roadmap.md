@@ -21,7 +21,7 @@ until the client drives it and the server carries it:
 | Camera effects | The frame boundary (I420, stride-safe), background blur, background replacement, mask stretch and temporal smoothing, the two-clock pipeline and the degradation ladder, and MediaPipe's Selfie Segmentation run by `tract` — model committed, with `models/convert.py` to rebuild and re-verify it | [Camera effects](video-effects.md) |
 | Camera effects, reached | Three surfaces: flutter_rust_bridge for control, one `extern "C"` function Apple's capture pipeline calls by address, and a JNI entry point for Android, which cannot be handed one | [Camera effects](video-effects.md#the-three-surfaces) |
 | Attestations | `sign_message_attestation` (v1) and `sign_message_attestation_v2` for a message carrying files | [Wire contracts](wire-contracts.md#message-attestation) |
-| Groups | `create_group`, `add_members`, `remove_members`, `self_update`, `join_from_welcome`, `join_by_external_commit`, `group_info`, `members`, `epoch`, `merge_pending_commit` / `discard_pending_commit` (commit races), `reset_group`, `delete_group` | [Groups & messages](groups-and-messages.md) |
+| Groups | `create_group`, `add_members`, `remove_members`, `self_update`, `join_from_welcome`, `join_by_external_commit`, `group_info`, `members`, `epoch`, `merge_pending_commit` / `discard_pending_commit` (commit races), `reset_group`, `delete_group`. When to rotate with `self_update` is the client's choice: after 7 days or 500 sent messages, at most daily | [Groups & messages](groups-and-messages.md) |
 | Key packages | `generate_key_packages`, one-time and last-resort, `MLSMessage`-wrapped as the server requires | [Groups & messages](groups-and-messages.md) |
 | Messages | `encrypt`, `process`, `receive_message`, `remember_sent`, and the decrypted message cache that makes history readable after the epoch's keys are gone | [Groups & messages](groups-and-messages.md), [Local store](local-store.md) |
 | Call keys | `export_secret`, which the client turns into SFrame media keys for a voice channel's call | [Groups & messages](groups-and-messages.md) |
@@ -49,8 +49,6 @@ server's delivery service, so encrypted text messages and encrypted calls reach 
   group parameter, with every group's suite recorded and negotiated.
 - **Message franking / deniability work beyond the attestation.** The current attestation lets a
   reporter prove what an author wrote; nothing limits that to the reporter's own view.
-- **Automatic key rotation on a schedule.** `self_update` exists and the client calls it when
-  membership changes; nothing rotates on a timer or after N messages.
 - **A size cap on the message cache.** Messages are forgotten on time (messages that disappear, and the
   client's "keep messages for" setting, [Local store](local-store.md#forgetting-on-time)), but nothing limits
   the cache's size or re-encrypts it.

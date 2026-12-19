@@ -64,8 +64,8 @@ What binds the three together is not code but byte formats: everything in
   messages, encrypted files and encrypted call media all reach users today. Nothing in this core is
   built but unused.
 - **What's not implemented yet:** injecting a custom `CredentialValidator` into a `Session` (see
-  [Identity & trust](identity-and-trust.md#the-validator-seam)), a second ciphersuite, scheduled key
-  rotation, and a size cap on the message cache. The full list is in [Roadmap](roadmap.md).
+  [Identity & trust](identity-and-trust.md#the-validator-seam)), a second ciphersuite,
+  and a size cap on the message cache. The full list is in [Roadmap](roadmap.md).
 
 ## Keeping this wiki current
 
