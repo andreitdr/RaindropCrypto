@@ -40,6 +40,14 @@ In `api/session.rs`, on `CryptoSession`: `stage_identity_from_root_for`, `staged
 `sign_auth_challenge_staged`, `commit_staged_identity`, `discard_staged_identity` and
 `retired_members`.
 
+Device sync ([Device sync](device-sync.md#the-bridge)) is in `api/device_sync.rs`: the encrypted `SyncChannel`
+and the plain functions `new_sync_key`, `new_sync_ticket` and `sync_tag`. On `CryptoSession` in
+`api/session.rs` are `sync_store_id`, `sync_head`, `sync_received`, `sync_restart`, `sync_offer`, `sync_want`,
+`sync_records`, `sync_apply` (flat `SyncOffer` and `SyncApplied` back) and `last_received`. `sync_received` and
+`sync_apply` take the peer's 32-byte sync key (`peer_key`) first, and `remember_sent` the exact MLS bytes sent
+(`message`) before the payload. The client's
+`CryptoEngine` and `SyncedStore` map to them.
+
 The changed-identity decision has two more calls besides `accept_changed_identity`:
 `pending_identity_changes()` returns the `PendingIdentityChange` list straight from the encrypted store, so
 it is complete after a restart (what [Identity & trust](identity-and-trust.md#pending-changes-survive-a-restart)
@@ -52,6 +60,8 @@ Forgetting on time has three calls, described in [Local store](local-store.md#fo
 `set_message_expiry(group_id, message_id, expires_at_unix_ms)`, `forget_expired_messages(now_unix_ms)` and
 `forget_messages_sent_before(sent_before_unix_ms)`; the last two return how many messages they erased. The
 client's `CryptoEngine.setMessageExpiry` / `forgetExpiredMessages` / `forgetMessagesSentBefore` map to them.
+`has_messages()` (`CryptoEngine.hasMessages`) says whether the store holds any message, cached or held, so a
+device with none can take a shorter "Keep messages" without asking the person.
 
 Two methods drop a group and differ in what survives: `reset_group` keeps the decrypted message cache
 (for a group the device will rejoin), `delete_group` clears it too (the channel or this device's membership

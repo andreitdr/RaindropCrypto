@@ -30,9 +30,10 @@ pub(crate) fn create(connection: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// Erases one message's plaintext, held copy, search entry and expiry, inside `connection`'s transaction.
+/// Erases one message's plaintext, held copy, search entry, expiry and what it was decrypted from, inside
+/// `connection`'s transaction.
 pub(crate) fn forget(connection: &Connection, group_id: &[u8], message_id: &str) -> Result<()> {
-    for table in ["rd_messages", "rd_held_messages", "rd_message_expiry"] {
+    for table in ["rd_messages", "rd_held_messages", "rd_message_expiry", "rd_message_origins"] {
         connection.execute(
             &format!("DELETE FROM {table} WHERE group_id = ?1 AND message_id = ?2"),
             params![group_id, message_id],
@@ -70,6 +71,16 @@ impl Store {
              LIMIT ?2",
             sent_before_unix_ms,
         )
+    }
+
+    /// Whether this store holds any message, cached or held: all that [`Self::forget_sent_before`] could
+    /// ever erase. A device with none has nothing to lose to keeping messages for less long.
+    pub fn has_messages(&self) -> Result<bool> {
+        Ok(self.connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM rd_messages) OR EXISTS (SELECT 1 FROM rd_held_messages)",
+            [],
+            |row| row.get(0),
+        )?)
     }
 
     fn forget_where(&self, select: &str, bound: i64) -> Result<u32> {
@@ -173,6 +184,23 @@ mod tests {
         assert_eq!(store.forget_sent_before(50).unwrap(), 2);
         assert_eq!(cached(&store), ["new"]);
         assert_eq!(store.forget_sent_before(50).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_store_has_messages_while_it_holds_one_cached_or_held() {
+        let (_dir, store) = store();
+        assert!(!store.has_messages().unwrap());
+
+        store.put_message(&message("m1", 10)).unwrap();
+        assert!(store.has_messages().unwrap());
+        assert_eq!(store.forget_sent_before(50).unwrap(), 1);
+        assert!(!store.has_messages().unwrap());
+
+        let held = crate::store::HeldMessage { message: message("m2", 10), sender_identity_key: vec![9; 32] };
+        store.hold_message(&held).unwrap();
+        assert!(store.has_messages().unwrap());
+        assert_eq!(store.forget_sent_before(50).unwrap(), 1);
+        assert!(!store.has_messages().unwrap());
     }
 
     #[test]

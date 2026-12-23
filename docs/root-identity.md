@@ -149,8 +149,8 @@ The commitment stops a relay from swapping in an offer of its own (new → exist
 stops it from sealing a root of its own to the offer's key and serving that as the approval
 (existing → new), since it holds the offer but not the code.
 
-The payload is the caller's bytes: the root, the recovery seed, the vault contents and the
-authenticator secret. The authenticator secret travels **only** this way — never in the vault, where
+The payload is the caller's bytes: the root, the recovery seed, the vault contents, the authenticator secret
+and, for [device sync](device-sync.md), the one-time ticket that lets the new device introduce itself. The authenticator secret travels **only** this way — never in the vault, where
 leaked recovery words would reveal it.
 
 ```text
@@ -163,6 +163,14 @@ salt and `info = "raindrop/device-pairing/v2\n" | offer | sender_key`, then XCha
 sender key as associated data. The commitment is the first 16 bytes of
 `SHA-256("raindrop/device-pairing/v2\n" | offer)`. An all-zero shared secret is refused. Names and platforms are at most 64 bytes; they
 are chosen by the new device and are a label to recognise it by, never a reason to approve.
+
+## What follows from the root
+
+Two more things are derived from the root alone ([Device sync](device-sync.md)): the pre-shared key a
+handshake between the person's devices begins under (`raindrop/device-sync/psk/v1\n`), and the tag they find
+each other by on a network (`raindrop/device-sync/tag/v1\n`). Both are bound to the day and change with it, so
+that what is recorded on a network one day is of no use two days later. **Holding the root is not enough to be
+let in**: each install also has its own static key, and a device only talks to those the person approved.
 
 ## Replacing the identity
 
@@ -215,7 +223,8 @@ not take the root back. The remedy is a new root, which needs the words ([Replac
 identity](#replacing-the-identity)) and is not complete:
 
 - What the stolen device already holds stays readable: messages it cached, the contents of the groups it
-  was in.
+  was in. With the root it can also find the person's devices on a network and start a sync handshake, but
+  it is not let in unless the person approved its key; one that was removed is never approved again.
 - Without the words nothing here can replace the identity; the server owner's claim code is the way.
 - Words made *after* the old ones were lost do not change the authorities on servers already joined;
   those still answer to the words in force when they were made.

@@ -24,6 +24,9 @@ sha2 = "0.11"
 hkdf = "0.13"
 x25519-dalek = { version = "3", features = ["static_secrets", "zeroize"] }
 thiserror = "2"
+# The Noise handshake between two of one person's devices (channel.rs). 0.10.3 is the first release with
+# every fix of December 2026: a retried handshake reusing a nonce (0.10.2) and malformed keys (0.10.3).
+snow = { version = "0.10.3", default-features = false, features = ["std", "use-curve25519", "use-chacha20poly1305", "use-sha2", "use-getrandom"] }
 
 # SQLCipher: CommonCrypto on Apple platforms, a vendored OpenSSL everywhere else so Android, Linux
 # and Windows builds need nothing installed. Same rusqlite major as openmls_sqlite_storage, so the

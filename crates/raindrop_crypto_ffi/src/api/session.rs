@@ -9,6 +9,7 @@ use flutter_rust_bridge::frb;
 use raindrop_crypto::root::RootSecret;
 use raindrop_crypto::session::VaultPin;
 use raindrop_crypto::search::{self, SearchContent};
+use raindrop_crypto::sync::SyncLimits;
 use raindrop_crypto::{CryptoError, Incoming, Session};
 
 /// What kind of failure a [`CryptoFailure`] is. Dart shows different things for each: a changed
@@ -296,6 +297,27 @@ impl From<raindrop_crypto::store::PendingIdentityChange> for PendingIdentityChan
             left_group_ids: p.left_group_ids,
         }
     }
+}
+
+/// What a store has to tell another of the person's devices.
+pub struct SyncOffer {
+    /// For `sync_want` and `sync_apply` on the other device.
+    pub bytes: Vec<u8>,
+    pub entries: u32,
+    pub more: bool,
+}
+
+/// What `sync_apply` changed.
+pub struct SyncApplied {
+    pub messages: u32,
+    pub forgotten: u32,
+    /// Pins and profile keys that were not here.
+    pub people: u32,
+    /// The groups whose messages changed.
+    pub group_ids: Vec<Vec<u8>>,
+    /// How far into the other store's log this one has now read.
+    pub received: i64,
+    pub more: bool,
 }
 
 /// One device's encryption state on one server. Open one per signed-in server; it is safe to call
@@ -623,16 +645,18 @@ impl CryptoSession {
             .map(Into::into))
     }
 
+    /// Stores this device's own message. `message` is the exact MLS message that was sent.
     pub fn remember_sent(
         &self,
         group_id: Vec<u8>,
         message_id: String,
         sent_at_unix_ms: i64,
+        message: Vec<u8>,
         payload: Vec<u8>,
     ) -> Result<()> {
         Ok(self
             .session()
-            .remember_sent(&group_id, &message_id, sent_at_unix_ms, &payload)?)
+            .remember_sent(&group_id, &message_id, sent_at_unix_ms, &message, &payload)?)
     }
 
     pub fn cached_messages(
@@ -675,6 +699,12 @@ impl CryptoSession {
         Ok(self.session().store().forget_sent_before(sent_before_unix_ms)?)
     }
 
+    /// Whether this store holds any message, cached or held: whether keeping messages for less long could
+    /// erase anything here at all.
+    pub fn has_messages(&self) -> Result<bool> {
+        Ok(self.session().store().has_messages()?)
+    }
+
     // ── Searching ──
 
     /// Cached messages that have not been read for searching yet. Give what is in each back to
@@ -704,6 +734,90 @@ impl CryptoSession {
             .into_iter()
             .map(Into::into)
             .collect())
+    }
+
+    // ── The person's other devices ──
+
+    /// This store's id, for another device to keep its position in this store's log by.
+    pub fn sync_store_id(&self) -> Result<Vec<u8>> {
+        Ok(self.session().store().sync_store_id()?)
+    }
+
+    /// The newest position in this store's log.
+    pub fn sync_head(&self) -> Result<i64> {
+        Ok(self.session().store().sync_head()? as i64)
+    }
+
+    /// How far this store has read the log of the store with `store_id`, as shown by the device with the 32-byte
+    /// sync key `peer_key`.
+    pub fn sync_received(&self, peer_key: Vec<u8>, store_id: Vec<u8>) -> Result<i64> {
+        Ok(self.session().sync_received(&peer_key, &store_id)? as i64)
+    }
+
+    /// Compares everything again with every device, next time.
+    pub fn sync_restart(&self) -> Result<()> {
+        Ok(self.session().store().sync_restart()?)
+    }
+
+    /// What this store's log has after `after`, as names and times.
+    pub fn sync_offer(&self, after: i64, now_unix_ms: i64) -> Result<SyncOffer> {
+        let offer = self.session().sync_offer(u64::try_from(after).unwrap_or(0), now_unix_ms)?;
+        Ok(SyncOffer {
+            bytes: offer.bytes,
+            entries: u32::try_from(offer.entries).unwrap_or(u32::MAX),
+            more: offer.more,
+        })
+    }
+
+    /// What to ask the other device for, of what it offered; `None` for nothing.
+    pub fn sync_want(
+        &self,
+        offer: Vec<u8>,
+        now_unix_ms: i64,
+        keep_since_unix_ms: Option<i64>,
+    ) -> Result<Option<Vec<u8>>> {
+        let limits = SyncLimits {
+            now_unix_ms,
+            keep_since_unix_ms,
+        };
+        Ok(self.session().store().sync_want(&offer, limits)?)
+    }
+
+    /// The content of what another device asks for.
+    pub fn sync_records(&self, want: Vec<u8>) -> Result<Vec<u8>> {
+        Ok(self.session().store().sync_records(&want)?)
+    }
+
+    /// Takes in what was offered by the device with the 32-byte sync key `peer_key`, with the records that came for
+    /// `sync_want`.
+    pub fn sync_apply(
+        &self,
+        peer_key: Vec<u8>,
+        offer: Vec<u8>,
+        records: Option<Vec<u8>>,
+        now_unix_ms: i64,
+        keep_since_unix_ms: Option<i64>,
+    ) -> Result<SyncApplied> {
+        let limits = SyncLimits {
+            now_unix_ms,
+            keep_since_unix_ms,
+        };
+        let applied = self.session().sync_apply(&peer_key, &offer, records.as_deref(), limits)?;
+        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        Ok(SyncApplied {
+            messages: count(applied.messages),
+            forgotten: count(applied.forgotten),
+            people: count(applied.people),
+            group_ids: applied.group_ids,
+            received: applied.received as i64,
+            more: applied.more,
+        })
+    }
+
+    /// When the newest message this device read or sent itself in a group was sent (Unix milliseconds):
+    /// what came from another device does not count.
+    pub fn last_received(&self, group_id: Vec<u8>) -> Result<Option<i64>> {
+        Ok(self.session().store().last_received(&group_id)?)
     }
 
     pub fn export_secret(&self, group_id: Vec<u8>, label: String, context: Vec<u8>, length: u32) -> Result<Vec<u8>> {

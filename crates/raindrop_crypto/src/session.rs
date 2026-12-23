@@ -41,6 +41,7 @@ use crate::identity::{DeviceCertificate, UserIdentity, check_id};
 use crate::provider::RaindropProvider;
 use crate::root::RootSecret;
 use crate::store::{CachedMessage, HeldMessage, PendingIdentityChange, PinnedIdentity, Store};
+use crate::sync::{Origin, SyncApplied, SyncLimits, SyncOffer};
 use crate::validation::{CredentialValidator, PinnedIdentityValidator, certificate_of};
 
 /// X25519, AES-128-GCM, SHA-256, Ed25519: MLS's mandatory-to-implement suite. Kept as a single
@@ -427,7 +428,8 @@ impl Session {
 
     /// The user looked at the new safety number and accepts `user_id`'s changed identity key. Every
     /// message held because it came under that key ([`Session::receive_message`]) moves into the
-    /// message cache; ones held under any other key stay held. Returns how many were released.
+    /// message cache; ones held under any other key stay held. Returns how many were released. The person's
+    /// other devices are compared with from the start again: what they offered under this key was passed over.
     ///
     /// It also clears the record of the groups this device left because of that key
     /// ([`Session::pending_identity_changes`]), so the caller reads `left_group_ids` first and joins
@@ -635,6 +637,7 @@ impl Session {
             .with_wire_format_policy(MIXED_CIPHERTEXT_WIRE_FORMAT_POLICY)
             .build(&self.provider, &device.signer, device.credential.clone())
             .map_err(mls)?;
+        self.store.sync_accept(group_id)?;
         self.store.forget_left_group(group_id)
     }
 
@@ -844,6 +847,7 @@ impl Session {
 
         let group = staged.into_group(&self.provider).map_err(mls)?;
         let group_id = group.group_id().as_slice().to_vec();
+        self.store.sync_accept(&group_id)?;
         self.store.forget_left_group(&group_id)?;
         Ok(group_id)
     }
@@ -853,6 +857,8 @@ impl Session {
         let mut group = self.load_group(group_id)?;
         group.merge_pending_commit(&self.provider).map_err(mls)?;
         self.forget_pending_commit(group_id)?;
+        // After an external join too, and only once the server let this device in.
+        self.store.sync_accept(group_id)?;
         Ok(group.epoch().as_u64())
     }
 
@@ -944,12 +950,14 @@ impl Session {
     /// [`CryptoError::IdentityChanged`], and its plaintext is lost; [`Session::receive_message`],
     /// which knows the message's id, holds it instead.
     pub fn process(&self, message: &[u8]) -> Result<(Vec<u8>, Incoming)> {
-        self.process_or_withhold(message)?.map_err(|withheld| withheld.error)
+        self.process_or_withhold(message)?
+            .map(|processed| (processed.group_id, processed.incoming))
+            .map_err(|withheld| withheld.error)
     }
 
     /// [`Session::process`], except that an application message refused for its sender's changed
     /// identity comes back decrypted, as [`Withheld`], rather than dropped.
-    fn process_or_withhold(&self, message: &[u8]) -> Result<std::result::Result<(Vec<u8>, Incoming), Withheld>> {
+    fn process_or_withhold(&self, message: &[u8]) -> Result<std::result::Result<Processed, Withheld>> {
         let protocol_message: ProtocolMessage = match MlsMessageIn::tls_deserialize_exact(message)
             .map_err(|e| CryptoError::Malformed(format!("mls message: {e}")))?
             .extract()
@@ -974,6 +982,7 @@ impl Session {
             _ => None,
         };
         let credential = processed.credential().clone();
+        let mut sender_identity_key = Vec::new();
 
         let incoming = match processed.into_content() {
             ProcessedMessageContent::ApplicationMessage(application) => {
@@ -1008,6 +1017,7 @@ impl Session {
                     }
                     Err(error) => return Err(error),
                 };
+                sender_identity_key = certificate.user_identity_key;
                 Incoming::Application {
                     sender: GroupMember {
                         leaf_index: index.u32(),
@@ -1117,64 +1127,84 @@ impl Session {
                 return Err(CryptoError::Verification("standalone proposals are not accepted".into()));
             }
         };
-        Ok(Ok((group_id, incoming)))
+        Ok(Ok(Processed {
+            group_id,
+            incoming,
+            sender_identity_key,
+        }))
     }
 
     /// Decrypts a channel message and keeps its plaintext in the local cache — the only copy there
     /// will ever be, since the epoch key that decrypted it is soon deleted. A message already in the
     /// cache is returned from there without touching MLS, because MLS would refuse to decrypt it a
-    /// second time.
+    /// second time. One another of the person's devices put there is read here too, once, while its keys
+    /// last, if `message` is the ciphertext it was read from there.
+    ///
+    /// A message that was deleted already (its tombstone came from another of the person's devices first) is
+    /// decrypted, so that the sender's keys keep step, and returned, but never stored: it is not in the cache,
+    /// the search or what is offered to other devices. Asking again is then a decryption error, since MLS
+    /// reads a message once. A server that still lists a deleted message gets an unreadable one, not a
+    /// resurrected one.
     ///
     /// A message from a sender whose identity key changed is [`CryptoError::IdentityChanged`], every
     /// time it is asked for, and its plaintext is held (in the same encrypted store) until the user
     /// accepts the new key with [`Session::accept_changed_identity`]; from then on it is in the
     /// cache and returned from there. A message the user never accepts stays held until its group
-    /// is deleted.
+    /// is deleted. The same goes for one another of the person's devices handed over, once it is read here: that
+    /// device may have accepted the key, this one has not.
+    ///
+    /// Only an application message is taken. Anything else (a commit, a proposal, a welcome) is
+    /// [`CryptoError::Verification`], before the cache or MLS is touched: a server could otherwise serve
+    /// a commit under a message id, and the group would change (or be deleted) with the caller told
+    /// nothing, or only given the cached message. Commits go through [`Session::process`]. `None` is
+    /// left for this device's own application message, which MLS cannot decrypt.
     pub fn receive_message(
         &self,
         message_id: &str,
         sent_at_unix_ms: i64,
         message: &[u8],
     ) -> Result<Option<CachedMessage>> {
-        if let Some(group_id) = peek_group_id(message)? {
-            if let Some(cached) = self.store.message(&group_id, message_id)? {
-                return Ok(Some(cached));
+        let Some((group_id, epoch, ContentType::Application)) = peek_group(message)? else {
+            return Err(CryptoError::Verification("not an application message".into()));
+        };
+        let hash: [u8; 32] = Sha256::digest(message).into();
+        if let Some(cached) = self.store.message(&group_id, message_id)? {
+            if self.store.is_synced(&group_id, message_id)?
+                && let Some(read) = self.read_synced(&cached, epoch, sent_at_unix_ms, message, hash)?
+            {
+                return Ok(Some(read));
             }
-            // Decrypted once already, and waiting on the user's decision.
-            if let Some((user_id, presented_key)) = self.store.held_message_origin(&group_id, message_id)? {
-                let pinned_key = self
-                    .store
-                    .pinned_identity(&user_id)?
-                    .map(|pin| pin.identity_key)
-                    .unwrap_or_default();
-                return Err(CryptoError::IdentityChanged {
-                    user_id,
-                    pinned_key,
-                    presented_key,
-                });
-            }
+            return Ok(Some(cached));
+        }
+        // Decrypted once already, and waiting on the user's decision.
+        if let Some((user_id, presented_key)) = self.store.held_message_origin(&group_id, message_id)? {
+            let pinned_key = self
+                .store
+                .pinned_identity(&user_id)?
+                .map(|pin| pin.identity_key)
+                .unwrap_or_default();
+            return Err(CryptoError::IdentityChanged {
+                user_id,
+                pinned_key,
+                presented_key,
+            });
         }
 
         let processed = match self.process_or_withhold(message)? {
             Ok(processed) => processed,
             Err(withheld) => {
-                self.store.hold_message(&HeldMessage {
-                    message: CachedMessage {
-                        group_id: withheld.group_id,
-                        message_id: message_id.to_owned(),
-                        sender_user_id: withheld.sender_user_id,
-                        sender_device_id: withheld.sender_device_id,
-                        epoch: withheld.epoch,
-                        sent_at_unix_ms,
-                        payload: withheld.payload,
-                    },
-                    sender_identity_key: withheld.sender_identity_key,
-                })?;
-                return Err(withheld.error);
+                let origin = Origin::new(hash, &withheld.sender_identity_key);
+                let (held, error) = withheld.into_held(message_id, sent_at_unix_ms);
+                self.store.hold_decrypted(&held, &origin)?;
+                return Err(error);
             }
         };
         match processed {
-            (group_id, Incoming::Application { sender, epoch, payload }) => {
+            Processed {
+                group_id,
+                incoming: Incoming::Application { sender, epoch, payload },
+                sender_identity_key,
+            } => {
                 let cached = CachedMessage {
                     group_id,
                     message_id: message_id.to_owned(),
@@ -1184,25 +1214,152 @@ impl Session {
                     sent_at_unix_ms,
                     payload,
                 };
-                self.store.put_message(&cached)?;
+                self.store
+                    .put_decrypted(&cached, &Origin::new(hash, &sender_identity_key))?;
                 Ok(Some(cached))
             }
             _ => Ok(None),
         }
     }
 
-    /// Stores this device's own message, which it cannot decrypt from the server's echo.
-    pub fn remember_sent(&self, group_id: &[u8], message_id: &str, sent_at_unix_ms: i64, payload: &[u8]) -> Result<()> {
+    /// Decrypts a message another of the person's devices already gave this one ([`crate::sync`]), if this
+    /// device still can. The sender's keys move on with each message, and OpenMLS follows only so far
+    /// ahead, so passing over what is already cached could lose the ones after it. What this device reads
+    /// for itself is also worth more than its peer's word, the time too: the copy comes back with `sent_at_unix_ms`,
+    /// the time the server gave, not the peer's. `None` leaves the copy as it is.
+    ///
+    /// The server chooses which ciphertext it serves under an id, so this first makes sure that `message`,
+    /// whose SHA-256 is `hash`, is the one the copy is of. MLS is not asked about any other: decrypting spends
+    /// the key, and the message it belongs to could not be read under its own id any more.
+    ///
+    /// A sender whose identity key changed is [`CryptoError::IdentityChanged`], as for a message no device handed
+    /// over: the copy is taken away and what MLS read is held. A copy from before this device's pin
+    /// ([`Store::refuses_sender`]) is the exception. It is history, so it stays, still marked as the other
+    /// device's word, because nothing this device read has taken its place.
+    fn read_synced(
+        &self,
+        cached: &CachedMessage,
+        epoch: u64,
+        sent_at_unix_ms: i64,
+        message: &[u8],
+        hash: [u8; 32],
+    ) -> Result<Option<CachedMessage>> {
+        let known = self.store.origin(&cached.group_id, &cached.message_id)?;
+        if known.map_or(epoch != cached.epoch, |known| known.hash != hash) {
+            return Ok(None);
+        }
+        let Ok(current) = self.epoch(&cached.group_id) else {
+            return Ok(None);
+        };
+        if epoch > current || epoch + (MAX_PAST_EPOCHS as u64) < current {
+            return Ok(None);
+        }
+        // With no hash to go by, a message from anybody else is not the one the copy is of.
+        let is_this_message = |user_id: &str, device_id: &str| {
+            known.is_some() || (user_id == cached.sender_user_id && device_id == cached.sender_device_id)
+        };
+        match self.process_or_withhold(message) {
+            Ok(Ok(Processed {
+                group_id,
+                incoming: Incoming::Application { sender, epoch, payload },
+                sender_identity_key,
+            })) if is_this_message(&sender.user_id, &sender.device_id) => {
+                let read = CachedMessage {
+                    group_id,
+                    message_id: cached.message_id.clone(),
+                    sender_user_id: sender.user_id,
+                    sender_device_id: sender.device_id,
+                    epoch,
+                    sent_at_unix_ms,
+                    payload,
+                };
+                self.store
+                    .confirm_synced(&read, &Origin::new(hash, &sender_identity_key))?;
+                Ok(Some(read))
+            }
+            Ok(Err(withheld)) if is_this_message(&withheld.sender_user_id, &withheld.sender_device_id) => {
+                let origin = Origin::new(hash, &withheld.sender_identity_key);
+                // The later of the peer's time and the server's: neither alone makes a message look older than the pin.
+                let sent_at = cached.sent_at_unix_ms.max(sent_at_unix_ms);
+                if !self
+                    .store
+                    .refuses_sender(self.own_user_id(), &withheld.sender_user_id, Some(&origin), sent_at)?
+                {
+                    return Ok(None);
+                }
+                let (held, error) = withheld.into_held(&cached.message_id, sent_at_unix_ms);
+                self.store.withhold_synced(&held, &origin)?;
+                Err(error)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Stores this device's own message, which it cannot decrypt from the server's echo. `message` is the exact
+    /// MLS message that was sent: its SHA-256 is kept as the message's origin, with this person's identity key,
+    /// so that another ciphertext served under the same id on another device is not taken for it
+    /// ([`Session::receive_message`]). The epoch is the one the message says, not the group's now: a commit may
+    /// have landed in between. Bytes that are not an application message of `group_id` are
+    /// [`CryptoError::Verification`]. Nothing is stored if the message was deleted already: another of the
+    /// person's devices may have deleted it and passed that on before this one got here.
+    pub fn remember_sent(
+        &self,
+        group_id: &[u8],
+        message_id: &str,
+        sent_at_unix_ms: i64,
+        message: &[u8],
+        payload: &[u8],
+    ) -> Result<()> {
         let device = self.require_device()?;
-        self.store.put_message(&CachedMessage {
-            group_id: group_id.to_vec(),
-            message_id: message_id.to_owned(),
-            sender_user_id: device.identity.user_id.clone(),
-            sender_device_id: device.identity.device_id.clone(),
-            epoch: self.epoch(group_id)?,
-            sent_at_unix_ms,
-            payload: payload.to_vec(),
-        })
+        let Some((sent_group_id, epoch, ContentType::Application)) = peek_group(message)? else {
+            return Err(CryptoError::Verification("not an application message".into()));
+        };
+        if sent_group_id != group_id {
+            return Err(CryptoError::Verification("the message is for another group".into()));
+        }
+        if self.store.is_forgotten(group_id, message_id)? {
+            return Ok(());
+        }
+        let hash: [u8; 32] = Sha256::digest(message).into();
+        self.store.put_decrypted(
+            &CachedMessage {
+                group_id: group_id.to_vec(),
+                message_id: message_id.to_owned(),
+                sender_user_id: device.identity.user_id.clone(),
+                sender_device_id: device.identity.device_id.clone(),
+                epoch,
+                sent_at_unix_ms,
+                payload: payload.to_vec(),
+            },
+            &Origin::new(hash, &device.identity.user_identity_key),
+        )
+    }
+
+    // ── The person's other devices ───────────────────────────────────────────────────────────
+
+    /// [`Store::sync_offer`], leaving out this person's own pin.
+    pub fn sync_offer(&self, after: u64, now_unix_ms: i64) -> Result<SyncOffer> {
+        self.store.sync_offer(after, self.own_user_id(), now_unix_ms)
+    }
+
+    /// [`Store::sync_received`].
+    pub fn sync_received(&self, peer_key: &[u8], store_id: &[u8]) -> Result<u64> {
+        self.store.sync_received(peer_key, store_id)
+    }
+
+    /// [`Store::sync_apply`], leaving this person's own pin alone.
+    pub fn sync_apply(
+        &self,
+        peer_key: &[u8],
+        offer: &[u8],
+        records: Option<&[u8]>,
+        limits: SyncLimits,
+    ) -> Result<SyncApplied> {
+        self.store.sync_apply(peer_key, offer, records, self.own_user_id(), limits)
+    }
+
+    fn own_user_id(&self) -> Option<&str> {
+        self.device().map(|own| own.user_id.as_str())
     }
 
     /// A secret every member of the group can derive and nobody else can, for the current epoch —
@@ -1231,6 +1388,14 @@ fn sign_auth(device: &Device, server_key: &[u8], nonce: &[u8]) -> Result<Vec<u8>
     device.signer.sign(&payload).map_err(mls)
 }
 
+/// What [`Session::process_or_withhold`] made of a message: what [`Session::process`] returns and, for an
+/// application message, the identity key its sender's certificate proved (empty for anything else).
+struct Processed {
+    group_id: Vec<u8>,
+    incoming: Incoming,
+    sender_identity_key: Vec<u8>,
+}
+
 /// An application message MLS decrypted whose sender failed the identity check: what
 /// [`Session::receive_message`] needs to hold it, and the refusal to return.
 struct Withheld {
@@ -1241,6 +1406,25 @@ struct Withheld {
     epoch: u64,
     payload: Vec<u8>,
     error: CryptoError,
+}
+
+impl Withheld {
+    /// The message to hold under the server's `message_id`, and the refusal to return.
+    fn into_held(self, message_id: &str, sent_at_unix_ms: i64) -> (HeldMessage, CryptoError) {
+        let held = HeldMessage {
+            message: CachedMessage {
+                group_id: self.group_id,
+                message_id: message_id.to_owned(),
+                sender_user_id: self.sender_user_id,
+                sender_device_id: self.sender_device_id,
+                epoch: self.epoch,
+                sent_at_unix_ms,
+                payload: self.payload,
+            },
+            sender_identity_key: self.sender_identity_key,
+        };
+        (held, self.error)
+    }
 }
 
 fn join_config() -> MlsGroupJoinConfig {
@@ -1261,18 +1445,22 @@ fn member_of(credential: &Credential, signature_key: &[u8], leaf_index: u32) -> 
     })
 }
 
-/// The group a message is for, read from its cleartext framing without decrypting anything.
-fn peek_group_id(message: &[u8]) -> Result<Option<Vec<u8>>> {
-    Ok(
-        match MlsMessageIn::tls_deserialize_exact(message)
-            .map_err(|e| CryptoError::Malformed(format!("mls message: {e}")))?
-            .extract()
-        {
-            MlsMessageBodyIn::PrivateMessage(m) => Some(ProtocolMessage::from(m).group_id().as_slice().to_vec()),
-            MlsMessageBodyIn::PublicMessage(m) => Some(ProtocolMessage::from(m).group_id().as_slice().to_vec()),
-            _ => None,
-        },
-    )
+/// The group, epoch and kind of content a message is for, read from its cleartext framing without
+/// decrypting anything.
+fn peek_group(message: &[u8]) -> Result<Option<(Vec<u8>, u64, ContentType)>> {
+    let message: ProtocolMessage = match MlsMessageIn::tls_deserialize_exact(message)
+        .map_err(|e| CryptoError::Malformed(format!("mls message: {e}")))?
+        .extract()
+    {
+        MlsMessageBodyIn::PrivateMessage(m) => m.into(),
+        MlsMessageBodyIn::PublicMessage(m) => m.into(),
+        _ => return Ok(None),
+    };
+    Ok(Some((
+        message.group_id().as_slice().to_vec(),
+        message.epoch().as_u64(),
+        message.content_type(),
+    )))
 }
 
 /// Compares without an early exit, so timing says nothing about how much of it matched.
@@ -1352,5 +1540,28 @@ mod tests {
         let second = session.stage_identity_from_root_for(&root, &SERVER_KEY, ACCOUNT, PHONE).unwrap();
         assert_eq!(second.user_identity_key, first.user_identity_key);
         assert_eq!(session.staged_identity().unwrap(), Some(second));
+    }
+
+    /// What a device sent is written down like what it read: the hash of the exact bytes, and the person's own key.
+    #[test]
+    fn a_sent_message_has_the_hash_of_what_was_sent_and_the_persons_own_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let session = {
+            let mut session = Session::open(&dir.path().join("store.db"), &[9u8; 32]).unwrap();
+            session
+                .create_identity_from_root_for(&RootSecret::generate(), &SERVER_KEY, ACCOUNT, PHONE)
+                .unwrap();
+            session
+        };
+        let group = [5u8; 16];
+        session.create_group(&group).unwrap();
+        let sent = session.encrypt(&group, b"hello").unwrap();
+        session.remember_sent(&group, "m", 7, &sent, b"hello").unwrap();
+
+        let origin = session.store().origin(&group, "m").unwrap().unwrap();
+        assert_eq!(origin.hash.as_slice(), Sha256::digest(&sent).as_slice());
+        let own_key = session.device().unwrap().user_identity_key.clone();
+        assert_eq!(origin.sender_key.map(|key| key.to_vec()), Some(own_key));
+        assert_eq!(session.store().message(&group, "m").unwrap().unwrap().epoch, session.epoch(&group).unwrap());
     }
 }

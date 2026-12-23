@@ -28,6 +28,7 @@ until the client drives it and the server carries it:
 | Root identity | `RootSecret` and the per-server account derived from it, `create_identity_from_root`, the `sign_auth_challenge` sign-in signature, `RecoveryKey` (24 BIP-39 words), `RecoverySeed` (lookup id, sealed root), the per-server sealed vault, pin export/import, the Argon2id app PIN lock, and `pairing` (offer, commitment, sealed approval). In use by the server and the client | [Root identity](root-identity.md) |
 | Identity replacement | The recovery authority (`authority.rs`: the words' X25519 recipient, a random Ed25519 authority per server sealed to it as an `RDRA` blob, its lookup id, the replacement and rotation signatures), the staged identity (`stage_identity_from_root_for`, `commit_staged_identity`, `discard_staged_identity`), and the person's old devices let pass when joining a group, to be removed (`retired_members`). In use by the server and the client | [Root identity](root-identity.md#replacing-the-identity) |
 | Profiles | A member's picture and about line, sealed on the device under a profile key derived from the root secret and the server's key (`RootSecret::profile_key`, `seal_profile`, `open_profile`, the `RDPF` blob), and the profile keys of other members kept in the store (`remember_profile_key`, `profile_key`). In use by the client | [Root identity](root-identity.md#profiles) |
+| Device sync | A person's paired devices keep their message caches, pins and profile keys the same: a log in the store, a four-step offer / want / records / apply comparison (`RDSO`, `RDSW`, `RDSR`), tombstones for messages deleted on the server, `last_received`, and the Noise channel (`channel.rs`) the devices talk over. In use by the client, on the local network only | [Device sync](device-sync.md) |
 | Files | The chunked `raindrop/attachment/v1` format, per-file keys, file-to-file and in-memory paths, `ciphertext_length` as the exact contract the server enforces sizes with | [Attachments](attachments.md) |
 | Search | A search index in the local store (FTS5, secure-delete) made from the message cache: a trigger queues every cached message, the client reads and indexes them, and what is deleted or edited away is not found. `search_pending`, `index_for_search`, `search` | [Local store](local-store.md#the-search-index) |
 | Local store | SQLCipher (CommonCrypto on Apple targets, vendored OpenSSL elsewhere), holding keys, pins, OpenMLS state and the message cache | [Local store](local-store.md) |
@@ -63,9 +64,13 @@ server's delivery service, so encrypted text messages and encrypted calls reach 
   the client builds the crate itself for every platform it targets, so these are a convenience, not a
   dependency.
 
+- **Device sync limits.** It carries no files (a message carries each file's key, and the server still has the
+  file), and nothing proves synced history again with MLS once its keys are gone. The client records what
+  was and was not tried on real hardware ([its roadmap](../../RaindropClient/docs/roadmap.md)).
+
 ## Deliberately not planned
 
-- **Networking.** The core produces and consumes bytes; the caller delivers them. This is what keeps
+- **Networking.** The core produces and consumes bytes; the caller delivers them, including the bytes two of a person's devices exchange. This is what keeps
   the server unable to hold a key and the client free to choose its transport.
 - **Holding the store key.** The client keeps the 32-byte database key in the platform keystore and
   passes it in. The core never chooses, derives or stores it.
