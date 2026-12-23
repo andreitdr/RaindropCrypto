@@ -87,7 +87,7 @@ fn alice_and_bob() -> (Device, Device) {
 
 fn send(from: &Device, id: &str, text: &str) -> Vec<u8> {
     let ciphertext = from.session.encrypt(CHANNEL, text.as_bytes()).unwrap();
-    from.session.remember_sent(CHANNEL, id, 0, text.as_bytes()).unwrap();
+    from.session.remember_sent(CHANNEL, id, 0, &ciphertext, text.as_bytes()).unwrap();
     ciphertext
 }
 

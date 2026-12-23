@@ -10,8 +10,8 @@ RaindropCrypto/
   rustfmt.toml            max_width = 120
   crates/
     raindrop_crypto/      the core (plain Rust, no Flutter)
-      src/                session, identity, validation, recovery, root, authority, profile, pairing, store, provider, error, random
-      tests/session.rs    multi-device integration tests
+      src/                session, identity, validation, recovery, root, authority, profile, pairing, store, sync, channel, provider, error, random
+      tests/              session.rs (multi-device), device_sync.rs (history between a person's devices)
     raindrop_crypto_ffi/  the flutter_rust_bridge layer
       src/api/            hand-written: what Dart can call
       src/frb_generated.rs  generated, never edited
@@ -22,7 +22,7 @@ RaindropCrypto/
 
 | It does | It does not |
 |---|---|
-| Make and check identity keys, device certificates and safety numbers | Talk to a server. It never opens a socket |
+| Make and check identity keys, device certificates and safety numbers | Talk to a server, or to another device. It never opens a socket; the caller carries the bytes, even the ones two of a person's devices exchange ([Device sync](device-sync.md)) |
 | Run MLS groups: create, add, remove, rekey, join, merge commits | Decide *when* a commit is accepted. The delivery service orders commits; the caller reports the outcome |
 | Encrypt and decrypt group messages, and keep the plaintext | Encode what is inside a message. The payload is opaque bytes; the client owns its format |
 | Seal and open the root, the vault, the pairing approval and the recovery authority | Store them. The server holds the sealed blobs and cannot open them |
@@ -45,7 +45,9 @@ The client is the only caller of the code. What it needs from the server is desc
 | `profile.rs` | `RootSecret::profile_key`, `seal_profile`, `open_profile`, and the `Store` methods `remember_profile_key` and `profile_key`. See [Root identity](root-identity.md#profiles) |
 | `store.rs` | `Store`, `PinnedIdentity`, `CachedMessage`, `open_connection`. See [Local store](local-store.md) |
 | `search.rs` | The search index over the message cache: `SearchEntry`, `SearchHit`, and the `Store` methods `search_pending`, `index_for_search`, `search`. See [Local store](local-store.md#the-search-index) |
-| `expiry.rs` | Forgetting on time: `Store::set_message_expiry`, `forget_expired`, `forget_sent_before`. See [Local store](local-store.md#forgetting-on-time) |
+| `expiry.rs` | Forgetting on time: `Store::set_message_expiry`, `forget_expired`, `forget_sent_before`, `has_messages`. See [Local store](local-store.md#forgetting-on-time) |
+| `sync.rs` | Keeping the caches of one person's devices the same: `SyncOffer`, `SyncApplied`, `SyncLimits`, the `Store::sync_*` methods and `last_received`. See [Device sync](device-sync.md) |
+| `channel.rs` | `Channel`, the Noise connection two of those devices talk over, and the keys, tag and ticket it uses. See [Device sync](device-sync.md#the-encrypted-connection-channelrs) |
 | `provider.rs` | `RaindropProvider`, the OpenMLS provider, and `JsonCodec` for its stored values |
 | `error.rs` | `CryptoError` and the crate's `Result` |
 | `random.rs` | `bytes::<N>()`, the one place keys come from (the OS CSPRNG), crate-private |

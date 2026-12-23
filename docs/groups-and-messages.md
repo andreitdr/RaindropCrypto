@@ -140,11 +140,16 @@ channel's id) because the group info comes from the server, which must not choos
   decrypts and writes the plaintext to the [message cache](local-store.md#the-message-cache), returning
   the `CachedMessage`. A message already in the cache is returned from there without touching MLS,
   because MLS would refuse to decrypt it a second time. Anything that is not an application message
-  (a commit, say) returns `None`. A message from a sender whose identity key changed is **held**
+  (a commit, say) is `Verification`, before the cache or MLS is looked at, so a server cannot slip a
+  commit in under a message id; commits go through `process`. `None` is left for this device's own
+  application message, which MLS cannot decrypt. A message from a sender whose identity key changed is **held**
   (`rd_held_messages`, see [Local store](local-store.md#held-messages)) and returns `IdentityChanged`,
   now and every time it is asked for again, until `accept_changed_identity` moves it into the cache.
-- **`remember_sent(group_id, message_id, sent_at_unix_ms, payload)`** stores this device's own message,
-  which it cannot decrypt from the server's echo.
+- **`remember_sent(group_id, message_id, sent_at_unix_ms, message, payload)`** stores this device's own message,
+  which it cannot decrypt from the server's echo. `message` is the exact MLS application message that was sent: its
+  SHA-256 is kept as the message's origin with this person's own identity key, like one read from a ciphertext
+  ([Device sync](device-sync.md#formats)), and the epoch is the one the message says (`peek_group`), not the group's
+  now. Bytes that are not an application message of `group_id` are `Verification`.
 
 ### Why there is a message cache
 
@@ -153,6 +158,15 @@ fetched again from the server later can no longer be decrypted, so **the cache i
 plaintext**. History is read from it. Because the plaintext is kept in the same encrypted database as the
 device's private keys, losing the store loses the history; signing in again on a new device (with the
 recovery words, or by pairing) brings back the identity, not old messages ("History is forward-only").
+The one other source is another device of the same person, which can hand over what it holds
+([Device sync](device-sync.md)). A message that came that way is the other device's word, marked as synced.
+`receive_message` still decrypts it once with MLS when the message is for the current epoch or one of the
+last ones the group keeps, so the sender's ratchet keeps step, and what MLS reads replaces the copy. It does so only
+for the ciphertext the copy came from, told by its hash: the server cannot have another message take its place.
+If the sender's identity key turns out to be one this device has not accepted, the copy leaves the cache and the message
+is held and returns `IdentityChanged`, as if no device had handed it over ([Device sync](device-sync.md#changed-keys)).
+`create_group`, `join_from_welcome` and `merge_pending_commit` also tell the store the device is in the
+channel again, which lets it take that channel's history from other devices.
 
 ## Replacing a broken group
 

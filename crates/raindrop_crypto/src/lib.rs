@@ -8,11 +8,14 @@
 //! - [`root`]: the client's one root secret, the per-server accounts derived from it, the vault.
 //! - [`pairing`]: handing the root to a new device of the same person.
 //! - [`store`]: the SQLCipher-encrypted local database, including the decrypted message cache.
+//! - [`sync`]: making the caches of one person's devices the same.
+//! - [`channel`]: the encrypted connection two of those devices do it over.
 //!
 //! Nothing here touches the network; see the `session` module docs for how commits flow.
 
 pub mod attachment;
 pub mod authority;
+pub mod channel;
 pub mod error;
 pub mod expiry;
 pub mod identity;
@@ -25,6 +28,7 @@ pub mod root;
 pub mod search;
 pub mod session;
 pub mod store;
+pub mod sync;
 pub mod validation;
 
 pub use error::{CryptoError, Result};

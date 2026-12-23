@@ -7,7 +7,8 @@ and key live.
 It holds everything a device must never lose to a stolen disk or a backup of the app's data folder: its
 private keys, the MLS group state, the identity keys it has pinned for other users, the
 **decrypted message cache**, the **held messages** waiting on a trust decision, and the
-**search index** made from the cache.
+**search index** made from the cache. It also keeps the log by which a person's devices
+[keep their caches the same](device-sync.md).
 
 ## Opening it
 
@@ -80,10 +81,19 @@ ciphertext cannot be decrypted a second time.
   client's `cachedMessages` reads.
 - `payload` is the inner message in its wire encoding. The client decodes it; the core never does.
 - `delete_message` and `delete_group_messages` remove plaintext when a message or its channel is deleted,
-  from this table and from the held messages alike. `Session::reset_group` deliberately does **not** call
+  from this table and from the held messages alike. `delete_message` is for a message deleted on the
+  server and leaves a tombstone (`rd_forgotten`) so the person's other devices delete it too and none brings
+  it back. `delete_group_messages` is about this device only: it spreads nothing, and until the device is in
+  the channel again it takes nothing for it from other devices
+  ([Device sync](device-sync.md#what-does-not-follow)). `Session::reset_group` deliberately does **not** call
   them: a device that drops its MLS state to rejoin keeps the cache, which is the only copy of its history. With `secure_delete` on, the freed pages are
   overwritten. Both also take the message out of the [search index](#the-search-index), and remove its
-  [expiry](#forgetting-on-time), in the same transaction.
+  [expiry](#forgetting-on-time) and its [origin](#syncing-between-a-persons-devices), in the same transaction.
+
+- `last_received(group_id)` is when the newest message this device read or sent itself in a group was sent.
+  A message another device handed over (`rd_synced`) does not count, so it cannot make the client think
+  it is up to date and skip older messages whose keys are about to go. The client's missed-message
+  fetch uses it.
 
 ### Profile keys
 
@@ -101,15 +111,19 @@ for the user's decision instead of lost; see [Identity & trust](identity-and-tru
 The same columns as the message cache plus the identity key the sender's certificate carried. It is in
 the same SQLCipher file, so held plaintext is exactly as protected as cached plaintext.
 
-- `hold_message` is `INSERT OR IGNORE`, like `put_message`.
+- `hold_message` is `INSERT OR IGNORE`, like `put_message`. What a held message was decrypted from is written down
+  with it (`rd_message_origins`), and stays under its id when it is released.
 - `held_message_origin(group_id, message_id)` says whether a message is held, from whom and under which
   identity key, so `receive_message` answers `IdentityChanged` (with both keys) again rather than trying
   MLS a second time.
 - `held_messages(group_id)` lists a group's held messages, oldest first.
 - `release_held_messages(user_id, identity_key)` moves every message held for that user under that key
   into `rd_messages`, in one transaction, and returns how many; `Session::accept_changed_identity` calls
-  it. Rows under any other key stay.
+  it. Rows under any other key stay. The same transaction has every peer's log read from the start again, since
+  messages under that key were passed over ([Device sync](device-sync.md#changed-keys)).
   The messages it moves are queued for the search index, oldest first, by the trigger on `rd_messages`.
+- A message is never in both tables: none is taken from another device while it is held, and
+  `withhold_synced` takes such a copy out as it holds what this device read.
 - A held message is forgotten with the cache's rules (see [Forgetting on time](#forgetting-on-time)) and
   otherwise stays. `delete_message`, `delete_group_messages` (and so `delete_group`) and
   deleting the store remove them; `reset_group` leaves them.
@@ -127,8 +141,10 @@ milliseconds, with an index on `expires_at`. It is in the same SQLCipher file an
 - `forget_sent_before(unix_ms)` erases every cached or held message sent before a time, whether or not it has an
   expiry, and returns how many. It is for a person who wants the device to keep less, and nothing brings the
   messages back: the server's copy is ciphertext this device can no longer open.
-- Both erase the message, its held copy, its search entry and its expiry in one transaction, in batches of 500
-  until none is left. `delete_message` and `delete_group_messages` remove expiry rows too.
+- `has_messages()` says whether the store holds any cached or held message: all `forget_sent_before` could ever
+  erase. The client asks it before taking a shorter "Keep messages" from another device without a question.
+- Both erase the message, its held copy, its search entry, its expiry and its origin in one transaction, in batches
+  of 500 until none is left. `delete_message` and `delete_group_messages` remove expiry rows too.
 
 ### The search index
 
@@ -196,6 +212,21 @@ again after the user accepts a key survives a restart, and it is in the same SQL
 - `pending_identity_changes()` joins them with `rd_held_messages` (grouped by sender, key and group) and
   the pin from `rd_peer_identities`, into one `PendingIdentityChange` per user and key. All queries are
   parameterised.
+
+### Syncing between a person's devices
+
+Code: `sync.rs`, created by `Store::open` like the tables above (an older store is given them, and its
+existing messages, pins and profile keys are put in the log, oldest first). Full description in
+[Device sync](device-sync.md).
+
+| Table | Holds |
+|---|---|
+| `rd_sync_log` | What changed here, each under the next number of a sequence: messages that entered the cache, deletions on the server, pins and profile keys. Filled by triggers. The sequence is `AUTOINCREMENT`, and the head a peer is told is `sqlite_sequence.seq`, the highest number ever given out, which does not fall when the newest rows go |
+| `rd_sync_positions` | `(peer_key, store_id, received)`: how far this store has read the log of the store with that random id (`sync.store_id` in `rd_meta`) as shown by the device with that 32-byte sync key, which it proved in the handshake. At most 64 stores per key. Replaces `rd_sync_peers` (by store id alone), which an older store has dropped when it opens |
+| `rd_forgotten` | Tombstones of messages deleted on the server. Kept for good |
+| `rd_synced` | Cached messages another device handed over and this one has not read itself |
+| `rd_message_origins` | `(group_id, message_id, ciphertext_sha256, sender_identity_key)`: the SHA-256 of the exact ciphertext a cached or held message was decrypted from, here or on the device that handed it over, and the user identity key its sender was proven to have there (`NULL` when not known). Written in the same transaction as the message and removed wherever it is. A message this device sent has one too (`remember_sent` is given the ciphertext, and the key is this person's own); one from before the table or before that was done has none. It is how `receive_message` tells the ciphertext of a synced copy from another the server serves under its id, and how a device refuses another's copy of a message under a key it has not accepted |
+| `rd_sync_refused` | Channels this device was taken out of, for which it takes nothing from other devices |
 
 ## What the file looks like on disk
 

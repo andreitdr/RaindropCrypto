@@ -119,6 +119,24 @@ code secret that travels only in the pairing code (`RDP2-<pairing id>-<commitmen
 in base32), never to the server, so a relay cannot seal an approval of its own. The server sees only the
 pairing id; nothing it stores or checks depends on the code's layout.
 
+## Device sync
+
+Between one person's devices only; no server sees or relays any of it. The channel's handshake and framing, and
+the `RDSO`, `RDSW` and `RDSR` messages, are laid out in [Device sync](device-sync.md). Both ends are this crate, so
+the contract is between its versions: the client carries the messages without reading them, inside the frames of
+RaindropProto's `device_sync.proto`.
+
+Two versions also have to derive the same key and tag for a day, or they neither find nor answer each other. Both are
+HKDF-SHA256 of the root without a salt, with the day (days since 1970, UTC) as a big-endian `u32`:
+
+```text
+pre-shared key   32 bytes   info = "raindrop/device-sync/psk/v1\n" | day: u32
+discovery tag     8 bytes   info = "raindrop/device-sync/tag/v1\n" | day: u32
+```
+
+A listener takes the key of its own day, the day before and the day after. The tests in `channel.rs` fix both values
+for one root and day.
+
 ## Member profile
 
 `profile.rs`. The server stores a member's sealed profile as an opaque blob up to 64 KiB

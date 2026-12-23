@@ -94,7 +94,9 @@ ratchet update is stored as `process_message` returns. A refusal at that point c
   `IdentityChanged`, as it does every time that message is asked for again.
   **`Session::accept_changed_identity(user_id, identity_key)`** replaces the pin and moves every message
   held for that user *under that key* into the message cache, so `cached_messages` and `receive_message`
-  return it from then on; it returns how many it released (the bridge drops the count). Messages held
+  return it from then on; it returns how many it released (the bridge drops the count). What the person's other
+  devices offered under that key was passed over, so they are compared with from the start again
+  ([Device sync](device-sync.md#changed-keys)). Messages held
   under any other key stay held. A change the user never accepts leaves its messages held — nothing
   deletes them on a timer — until the group is deleted (`delete_group`) or the store is.
 - **Any other refusal of an application message** (`Verification`: a certificate that does not verify, a

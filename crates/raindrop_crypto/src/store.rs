@@ -175,6 +175,7 @@ impl Store {
         search::create(&mut connection)?;
         crate::profile::create(&connection)?;
         crate::expiry::create(&connection)?;
+        crate::sync::create(&mut connection)?;
         Ok(Self { connection })
     }
 
@@ -375,22 +376,26 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    /// Removes a message's plaintext — when it was deleted, or its channel was. A held copy goes too, and
-    /// what there is of it to search.
+    /// Removes the plaintext of a message that was deleted on the server. A held copy goes too, and what
+    /// there is of it to search. The deletion is written down, so the person's other devices learn of it and
+    /// none brings the message back ([`crate::sync`]).
     pub fn delete_message(&self, group_id: &[u8], message_id: &str) -> Result<()> {
         let transaction = self.connection.unchecked_transaction()?;
-        crate::expiry::forget(&transaction, group_id, message_id)?;
+        crate::sync::forget_for_good(&transaction, group_id, message_id, crate::sync::now_unix_ms())?;
         transaction.commit()?;
         Ok(())
     }
 
-    /// Removes every message of a group, cached or held.
+    /// Removes every message of a group, cached or held: its channel was deleted, or this device is no longer
+    /// in it. That is about this device, so its peers are told nothing, and it takes nothing for the channel
+    /// from them until it is in it again ([`crate::sync`]).
     pub fn delete_group_messages(&self, group_id: &[u8]) -> Result<()> {
         let transaction = self.connection.unchecked_transaction()?;
-        for table in ["rd_messages", "rd_held_messages", "rd_message_expiry"] {
+        for table in ["rd_messages", "rd_held_messages", "rd_message_expiry", "rd_message_origins"] {
             transaction.execute(&format!("DELETE FROM {table} WHERE group_id = ?1"), [group_id])?;
         }
         search::forget_group(&transaction, group_id)?;
+        Self::sync_refuse(&transaction, group_id)?;
         transaction.commit()?;
         self.forget_left_group(group_id)?;
         Ok(())
@@ -453,7 +458,13 @@ impl Store {
     }
 
     /// Moves every message held for `user_id` under `identity_key` into the message cache, in one
-    /// transaction, and returns how many. Messages held under any other key stay held.
+    /// transaction, and returns how many. Messages held under any other key stay held. What each was
+    /// decrypted from is kept under its id, so it needs no moving. None can meet another device's copy of itself
+    /// in the cache: none is taken for a held message, and one that was there gave way to it
+    /// ([`crate::sync`]).
+    ///
+    /// The person's other devices are compared with from the start again ([`Store::sync_restart`]), because what
+    /// they offered under this key was passed over until now.
     pub fn release_held_messages(&self, user_id: &str, identity_key: &[u8]) -> Result<usize> {
         let transaction = self.connection.unchecked_transaction()?;
         transaction.execute(
@@ -468,6 +479,7 @@ impl Store {
             "DELETE FROM rd_held_messages WHERE sender_user_id = ?1 AND sender_identity_key = ?2",
             params![user_id, identity_key],
         )?;
+        self.sync_restart()?;
         transaction.commit()?;
         Ok(released)
     }
