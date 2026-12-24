@@ -915,3 +915,46 @@ fn a_key_a_peer_makes_up_for_a_contact_raises_no_question() {
     // The laptop still reads it for itself.
     assert_eq!(read(&laptop, &message).unwrap(), format!("said at {}", message.1));
 }
+
+/// The certificate `by` has for the sender of a message.
+fn certificate(by: &Device, message: &(String, i64, Vec<u8>)) -> Option<Vec<u8>> {
+    by.session.sender_certificates(&[cached(by, &message.0)]).unwrap().remove(0)
+}
+
+#[test]
+fn a_synced_message_brings_its_senders_certificate() {
+    let Cast { alice, phone, laptop } = cast();
+    let message = say(&alice, 10);
+    read(&phone, &message).unwrap();
+    // The laptop is in no group, so it has it from the phone or not at all.
+    assert_eq!(pull(&laptop, &phone).messages, 1);
+    let alices = alice.session.device().unwrap().certificate.clone();
+    assert_eq!(certificate(&laptop, &message), Some(alices.clone()));
+
+    // And hands it on.
+    let third = blank();
+    assert_eq!(pull(&third, &laptop).messages, 1);
+    assert_eq!(certificate(&third, &message), Some(alices));
+}
+
+#[test]
+fn a_peer_cannot_pass_off_another_certificate() {
+    let Cast { alice, phone, laptop } = cast();
+    let message = say(&alice, 10);
+    read(&phone, &message).unwrap();
+    let alices = alice.session.device().unwrap().clone();
+    // The message comes in all the same, with nothing to check it against.
+    for (part, other) in [
+        (alices.device_signature_key.as_slice(), [7; 32].as_slice()),
+        (&alices.certificate[alices.certificate.len() - 64..], &[7; 64]),
+    ] {
+        let to = blank();
+        assert_eq!(pull_altered(&to, &phone, &[(part, other)]).messages, 1);
+        assert_eq!(certificate(&to, &message), None);
+    }
+    // Nor one that is genuine, but of another device.
+    let bobs = phone.session.device().unwrap().certificate.clone();
+    assert_eq!(bobs.len(), alices.certificate.len());
+    assert_eq!(pull_altered(&laptop, &phone, &[(&alices.certificate, &bobs)]).messages, 1);
+    assert_eq!(certificate(&laptop, &message), None);
+}

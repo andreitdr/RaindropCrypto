@@ -185,10 +185,12 @@ pub struct CachedMessage {
     pub epoch: i64,
     pub sent_at_unix_ms: i64,
     pub payload: Vec<u8>,
+    /// The sending device's certificate, for [`verify_message_attestation`]; `None` when it is not known.
+    pub sender_certificate: Option<Vec<u8>>,
 }
 
-impl From<raindrop_crypto::store::CachedMessage> for CachedMessage {
-    fn from(m: raindrop_crypto::store::CachedMessage) -> Self {
+impl CachedMessage {
+    fn new(m: raindrop_crypto::store::CachedMessage, sender_certificate: Option<Vec<u8>>) -> Self {
         Self {
             group_id: m.group_id,
             message_id: m.message_id,
@@ -197,8 +199,30 @@ impl From<raindrop_crypto::store::CachedMessage> for CachedMessage {
             epoch: m.epoch as i64,
             sent_at_unix_ms: m.sent_at_unix_ms,
             payload: m.payload,
+            sender_certificate,
         }
     }
+
+    /// Each of `messages` with its sender's certificate.
+    fn all(session: &Session, messages: Vec<raindrop_crypto::store::CachedMessage>) -> Result<Vec<Self>> {
+        let certificates = session.sender_certificates(&messages)?;
+        Ok(messages
+            .into_iter()
+            .zip(certificates)
+            .map(|(message, certificate)| Self::new(message, certificate))
+            .collect())
+    }
+}
+
+/// Whether `signature` is the attestation of the message `canonical` encodes, by the device `certificate` is about:
+/// a v2 one when the message carries files. What the server checks before it takes a report.
+pub fn verify_message_attestation(
+    certificate: Vec<u8>,
+    canonical: Vec<u8>,
+    signature: Vec<u8>,
+    with_files: bool,
+) -> bool {
+    raindrop_crypto::session::verify_message_attestation(&certificate, &canonical, &signature, with_files)
 }
 
 /// What the client read in a message waiting to be searchable, from
@@ -639,10 +663,9 @@ impl CryptoSession {
         sent_at_unix_ms: i64,
         message: Vec<u8>,
     ) -> Result<Option<CachedMessage>> {
-        Ok(self
-            .session()
-            .receive_message(&message_id, sent_at_unix_ms, &message)?
-            .map(Into::into))
+        let session = self.session();
+        let read = session.receive_message(&message_id, sent_at_unix_ms, &message)?;
+        Ok(CachedMessage::all(&session, read.into_iter().collect())?.pop())
     }
 
     /// Stores this device's own message. `message` is the exact MLS message that was sent.
@@ -665,13 +688,9 @@ impl CryptoSession {
         before_unix_ms: Option<i64>,
         limit: u32,
     ) -> Result<Vec<CachedMessage>> {
-        Ok(self
-            .session()
-            .store()
-            .messages(&group_id, before_unix_ms, limit)?
-            .into_iter()
-            .map(Into::into)
-            .collect())
+        let session = self.session();
+        let messages = session.store().messages(&group_id, before_unix_ms, limit)?;
+        CachedMessage::all(&session, messages)
     }
 
     pub fn forget_message(&self, group_id: Vec<u8>, message_id: String) -> Result<()> {
@@ -710,13 +729,9 @@ impl CryptoSession {
     /// Cached messages that have not been read for searching yet. Give what is in each back to
     /// [`Self::index_for_search`], which takes it off this list, and ask again until there are none.
     pub fn search_pending(&self, limit: u32) -> Result<Vec<CachedMessage>> {
-        Ok(self
-            .session()
-            .store()
-            .search_pending(limit)?
-            .into_iter()
-            .map(Into::into)
-            .collect())
+        let session = self.session();
+        let messages = session.store().search_pending(limit)?;
+        CachedMessage::all(&session, messages)
     }
 
     pub fn index_for_search(&self, entries: Vec<SearchEntry>) -> Result<()> {

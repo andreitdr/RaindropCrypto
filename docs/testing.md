@@ -26,7 +26,7 @@ debug build without it would make `cargo test` noticeably slower.
 
 ## What `cargo test` covers
 
-**`raindrop_crypto`, unit tests (130)** — one `#[cfg(test)] mod tests` per module:
+**`raindrop_crypto`, unit tests (131)** — one `#[cfg(test)] mod tests` per module:
 
 | Module | Covers |
 |---|---|
@@ -38,11 +38,11 @@ debug build without it would make `cargo test` noticeably slower.
 | `profile` | Every device with the root derives the same key for a server, and different servers and the vault key get different ones; a short server key and a key of the wrong length are refused; a sealed profile opens with its key for its owner, and not as another member's, under another key or after any change (`Verification`); the store keeps the latest key and says whether it is new |
 | `recovery` | The words round-trip to the same recovery key; words that are not a recovery key (a mistyped word, caught by the BIP-39 checksum) are refused |
 | `search` | Every message that enters the cache is queued once, also when released after an identity change; a store from before search queues its cache oldest first; every word matches in any order, ignoring case and accents, newest first; typed text is never FTS syntax; matches are marked; only the channels given are searched, in every generation of their group; file names are found; an edit counts only from the same author in the same channel, also when read before its message; a deleted or edited-away word is not found, indexed yet or not; taking back an edit brings back the earlier text; neither the index nor what left it can be read from the file |
-| `sync` (49) | A new device gets everything once; a store from before syncing offers what it had; three devices come to hold the same; a step cut short changes nothing; large histories come in bounded steps; a deleted message is not brought back and goes everywhere; leaving a group erases nothing elsewhere and is made good on return; expiry travels; a device that keeps less takes less; a pin made here is never replaced; synced messages do not count as read here and are queued for search; a store made again is read from the start; records nobody offered and damaged bytes are refused; the hash of what a message was decrypted from travels with it, goes when it does, and is refused at any other length, as is its sender's key; a message under a key this device refuses is passed over; one held here is neither asked for nor taken; a copy gives way to a held reading; accepting a key has every peer compared with again, or releases nothing; a restart, an accepted channel or a release in the middle of a step does not lose what was passed over; an offer whose entries are not after where it starts is refused. See [Device sync](device-sync.md#tests) |
+| `sync` (50) | A new device gets everything once; a store from before syncing offers what it had; a store that kept no certificates keeps them from then on, each once; three devices come to hold the same; a step cut short changes nothing; large histories come in bounded steps; a deleted message is not brought back and goes everywhere; leaving a group erases nothing elsewhere and is made good on return; expiry travels; a device that keeps less takes less; a pin made here is never replaced; synced messages do not count as read here and are queued for search; a store made again is read from the start; records nobody offered and damaged bytes are refused; the hash of what a message was decrypted from travels with it, goes when it does, and is refused at any other length, as is its sender's key; a message under a key this device refuses is passed over; one held here is neither asked for nor taken; a copy gives way to a held reading; accepting a key has every peer compared with again, or releases nothing; a restart, an accepted channel or a release in the middle of a step does not lose what was passed over; an offer whose entries are not after where it starts is refused. See [Device sync](device-sync.md#tests) |
 | `channel` (10) | Two devices with one root talk and know each other's key, with the listener's clock a day behind, the same or a day ahead; a first message recorded on one day gets no answer two days off, as a stranger's does not; the day is the clock's; large frames arrive whole however the bytes are cut; a stranger gets no answer; bytes that are no handshake are refused early; altered, repeated and reordered messages end the channel; nothing is sent before the handshake is done; the key and the tag change daily, differ between people and from each other, and are the values worked out outside this crate |
 | `store` | A wrong key is refused (`StoreLocked`); the file on disk (database and WAL) contains no SQLite header or a known plaintext marker; identity pins refuse a changed key until explicitly replaced, and record verification; messages page newest-first; groups left for a changed identity are recorded per key (a second refusal replaces the first), cleared by that key or by deleting the group, and listed with the pin |
 
-**`raindrop_crypto`, integration tests (44 run, plus three `#[ignore]`d fixture printers; `tests/session.rs`)** — several devices, each with its own
+**`raindrop_crypto`, integration tests (49 run, plus three `#[ignore]`d fixture printers; `tests/session.rs`)** — several devices, each with its own
 encrypted store on disk, exchanging the bytes a delivery service would carry (no networking):
 
 - Two devices exchange messages
@@ -76,17 +76,20 @@ encrypted store on disk, exchanging the bytes a delivery service would carry (no
 - A device with a staged identity does not take devices already on it for old ones; a pin left ahead by an interrupted commit is mended on opening
 - Pins from the vault never move the person's own
 - An id in another spelling (upper case) is refused for user and device, when making an identity and from a forged key package
+- An attestation verifies only for its own bytes, context (v1 or v2) and device; an altered certificate and a weak key attest nothing
+- A message keeps its sender's certificate after that device leaves the group, a held one until it is released; one stored before certificates were kept takes the member's, while the device is in the group
 
 The ignored `print_auth_fixture`, `print_replacement_fixture` and `print_rotation_fixture` write the vectors the server's tests
 verify its sign-in and identity-replacement checks against ([Wire contracts](wire-contracts.md#recovery-authority-and-identity-replacement-signature)).
 
-**`raindrop_crypto`, device sync (28, `tests/device_sync.rs`)** — devices with real MLS groups handing history to one
+**`raindrop_crypto`, device sync (30, `tests/device_sync.rs`)** — devices with real MLS groups handing history to one
 another: a paired device reads what was sent before it existed; a newer synced message does not make an older
 one look read; a long absence made good by sync does not lose the sender; what a device reads itself stands over
 its peer's copy; another ciphertext served under a copy's id changes nothing and costs no message; a peer that lies
 about some messages costs no other; a device taken out of a channel neither erases nor regains the history until it
 is back in; an external join takes history back only once it stands; a commit served as a message is refused; messages
-under a contact's changed key stay out, or are held, until this device accepts it, and older ones still come in.
+under a contact's changed key stay out, or are held, until this device accepts it, and older ones still come in; a synced message brings its sender's certificate, and a peer cannot pass off
+another.
 
 Add new multi-device behaviour here; add single-module logic (a new format, a new validation rule) as a
 unit test beside the code it tests.

@@ -71,7 +71,7 @@ let ciphertext = session.encrypt(&group_id, b"hello")?;
 |---|---|
 | Identity | `create_identity`, `device`, and for replacing it `stage_identity_from_root_for`, `staged_identity`, `sign_auth_challenge_staged`, `commit_staged_identity`, `discard_staged_identity`, `retired_members` |
 | Session binding | `sign_session_challenge` |
-| Message attestations | `sign_message_attestation` (v1), `sign_message_attestation_v2` (a message carrying files) |
+| Message attestations | `sign_message_attestation` (v1), `sign_message_attestation_v2` (a message carrying files), `sender_certificates`; the free function `verify_message_attestation` |
 | Key packages | `generate_key_packages` |
 | Groups | `create_group`, `has_group`, `epoch`, `members`, `group_info`, `add_members`, `remove_members`, `self_update`, `join_by_external_commit`, `join_from_welcome`, `merge_pending_commit`, `discard_pending_commit`, `reset_group`, `delete_group` |
 | Messages | `encrypt`, `process`, `receive_message`, `remember_sent`, `export_secret` |

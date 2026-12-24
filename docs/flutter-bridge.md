@@ -22,8 +22,10 @@ the guard from a `PoisonError` rather than propagating it, since a panic mid-cal
 half-written that SQLite's own transactions did not already roll back.
 
 The method surface mirrors `Session` one-for-one; see [Architecture overview](architecture-overview.md#how-a-session-is-used)
-for what each group does. One free function sits outside `CryptoSession`: `safety_number`, `#[frb(sync)]` since it does not touch
-the store.
+for what each group does. Two free functions sit outside `CryptoSession` and do not touch the store: `safety_number`
+(`#[frb(sync)]`) and `verify_message_attestation(certificate, canonical, signature, with_files)`
+([Wire contracts](wire-contracts.md#message-attestation)). Every `CachedMessage` carries the `sender_certificate` to
+pass to the latter, `None` when it is not known.
 
 The member profile functions are in `api/identity.rs` (`derive_profile_key`, `seal_profile`, `open_profile`,
 plain functions over bytes) and `api/session.rs` (`CryptoSession::remember_profile_key` and `profile_key`,

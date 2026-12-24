@@ -152,14 +152,20 @@ server's member profile service if the blob can grow past 64 KiB.
 
 ## Message attestation
 
-A device signs every message it sends so a recipient can later prove to moderators who wrote it
-(`Session::sign_message_attestation`). The caller passes the canonical bytes (the client's
+A device signs every message and edit it sends so a recipient can later prove to moderators who wrote it
+(`Session::sign_message_attestation`). Reactions carry no attestation. The caller passes the canonical bytes (the client's
 `MessagePayload.attestationBytes`, recomputed by the server's `MessageReportService.Canonical`), and the
 core prefixes the context. `"raindrop/message-attestation/v1\n"` covers the channel, client message id,
 send time, type and body. `"raindrop/message-attestation/v2\n"` (`sign_message_attestation_v2`) is for a
 message that carries files: the same fields, then a 4-byte count and each file's id and 32-byte
 ciphertext hash, so a reporter cannot pair the words with another file. The two contexts never verify
-for each other.
+for each other. File names, mentions and the reply target are not covered.
+
+The server verifies an attestation when a message is reported, and readers verify it as they read
+(`verify_message_attestation`, strict Ed25519 verification against the sender's device certificate). The
+client hides a `text`, `files` or `edit` payload that could not be reported (`isUnproven`), so **a new way of
+attesting must use a new payload type**, or older apps would hide its messages. A payload type a build does
+not know needs no attestation there, since it shows nothing.
 
 **If this changes:** a new context, the client's `attestationBytes`, and the server's `Canonical` /
 `CanonicalWithFiles` (both sides test against the same golden vector).
