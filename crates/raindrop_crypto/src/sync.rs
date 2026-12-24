@@ -44,7 +44,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 use crate::error::{CryptoError, Result};
-use crate::identity::check_id;
+use crate::identity::{DeviceCertificate, check_id};
 use crate::profile::PROFILE_KEY_LENGTH;
 use crate::random;
 use crate::store::{CachedMessage, HeldMessage, Store};
@@ -73,22 +73,29 @@ pub const STORE_ID_LENGTH: usize = 16;
 /// Bytes in a SHA-256.
 const HASH_LENGTH: usize = 32;
 
+/// The longest device certificate taken in from a peer: a genuine one is some 230 bytes.
+const MAX_CERTIFICATE: usize = 1024;
+
 /// What a message was decrypted from, as the device that decrypted it wrote it down.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Origin {
     /// SHA-256 of the exact ciphertext.
     pub(crate) hash: [u8; HASH_LENGTH],
     /// The user identity key MLS proved the sender's certificate to be under; `None` when it is not known.
     pub(crate) sender_key: Option<[u8; IDENTITY_KEY_LENGTH]>,
+    /// The certificate itself ([`DeviceCertificate::to_bytes`]), which says what the sending device signs with:
+    /// what the message's attestation is checked against. `None` when it is not known.
+    pub(crate) certificate: Option<Vec<u8>>,
 }
 
 impl Origin {
     /// A verified certificate carries a key of the one length there is, so `sender_key` is not lost here.
-    pub(crate) fn new(hash: [u8; HASH_LENGTH], sender_key: &[u8]) -> Self {
-        Self {
+    pub(crate) fn new(hash: [u8; HASH_LENGTH], sender: &DeviceCertificate) -> Result<Self> {
+        Ok(Self {
             hash,
-            sender_key: sender_key.try_into().ok(),
-        }
+            sender_key: sender.user_identity_key.as_slice().try_into().ok(),
+            certificate: Some(sender.to_bytes()?),
+        })
     }
 }
 
@@ -209,7 +216,13 @@ pub(crate) fn create(connection: &mut Connection) -> Result<()> {
              message_id          TEXT NOT NULL,
              ciphertext_sha256   BLOB NOT NULL,
              sender_identity_key BLOB,
+             sender_certificate  INTEGER,
              PRIMARY KEY (group_id, message_id)
+         );
+         -- Each certificate once, however many messages came under it.
+         CREATE TABLE IF NOT EXISTS rd_sender_certificates (
+             id          INTEGER PRIMARY KEY,
+             certificate BLOB NOT NULL UNIQUE
          );
          -- Positions are kept per key the peer proved, not per store id it names: `rd_sync_peers` (store id
          -- alone) let a device say it was another's store. What it held is only a position, read again from 0.
@@ -221,6 +234,13 @@ pub(crate) fn create(connection: &mut Connection) -> Result<()> {
              PRIMARY KEY (peer_key, store_id)
          );",
     )?;
+    // A store may have the origins from a build that did not keep certificates.
+    let keeps_certificates = transaction
+        .prepare("SELECT 1 FROM pragma_table_info('rd_message_origins') WHERE name = 'sender_certificate'")?
+        .exists([])?;
+    if !keeps_certificates {
+        transaction.execute_batch("ALTER TABLE rd_message_origins ADD COLUMN sender_certificate INTEGER")?;
+    }
     transaction.commit()?;
     Ok(())
 }
@@ -305,6 +325,23 @@ struct Record {
     epoch: u64,
     origin: Option<Origin>,
     payload: Vec<u8>,
+}
+
+impl Record {
+    /// Where the message came from, without a certificate that is not a valid one of the very sender the record
+    /// names, under the key it says they had. The message is worth having all the same.
+    fn checked_origin(&self) -> Option<Origin> {
+        let mut origin = self.origin.clone()?;
+        origin.certificate = origin.certificate.filter(|bytes| {
+            DeviceCertificate::from_bytes(bytes).is_ok_and(|certificate| {
+                certificate.verify().is_ok()
+                    && certificate.user_id == self.sender_user_id
+                    && certificate.device_id == self.sender_device_id
+                    && origin.sender_key.is_some_and(|key| certificate.user_identity_key == key)
+            })
+        });
+        Some(origin)
+    }
 }
 
 impl Store {
@@ -677,6 +714,7 @@ impl Store {
                         && self.sync_takes(entry, limits)?
                         && !self.refuses_sender(own_user_id, &record.sender_user_id, record.origin.as_ref(), *sent_at)?
                     {
+                        let origin = record.checked_origin();
                         self.put_message(&CachedMessage {
                             group_id: group_id.clone(),
                             message_id: message_id.clone(),
@@ -686,7 +724,7 @@ impl Store {
                             sent_at_unix_ms: *sent_at,
                             payload: record.payload,
                         })?;
-                        self.set_origin(group_id, message_id, record.origin.as_ref())?;
+                        self.set_origin(group_id, message_id, origin.as_ref())?;
                         transaction.execute(
                             "INSERT OR IGNORE INTO rd_synced (group_id, message_id) VALUES (?1, ?2)",
                             params![group_id, message_id],
@@ -893,13 +931,16 @@ impl Store {
         Ok(self
             .connection
             .prepare_cached(
-                "SELECT ciphertext_sha256, sender_identity_key FROM rd_message_origins
-                 WHERE group_id = ?1 AND message_id = ?2",
+                "SELECT o.ciphertext_sha256, o.sender_identity_key, c.certificate
+                 FROM rd_message_origins o
+                 LEFT JOIN rd_sender_certificates c ON c.id = o.sender_certificate
+                 WHERE o.group_id = ?1 AND o.message_id = ?2",
             )?
             .query_row(params![group_id, message_id], |row| {
                 Ok(Origin {
                     hash: row.get(0)?,
                     sender_key: row.get(1)?,
+                    certificate: row.get(2)?,
                 })
             })
             .optional()?)
@@ -908,17 +949,26 @@ impl Store {
     /// Writes down what the message just stored was decrypted from. `None` takes away what is there, so that a
     /// message whose origin is not known never has another's.
     fn set_origin(&self, group_id: &[u8], message_id: &str, origin: Option<&Origin>) -> Result<()> {
+        if let Some(certificate) = origin.and_then(|origin| origin.certificate.as_deref()) {
+            self.connection.execute(
+                "INSERT OR IGNORE INTO rd_sender_certificates (certificate) VALUES (?1)",
+                [certificate],
+            )?;
+        }
         match origin {
             Some(origin) => self.connection.execute(
-                "INSERT INTO rd_message_origins (group_id, message_id, ciphertext_sha256, sender_identity_key)
-                 VALUES (?1, ?2, ?3, ?4)
+                "INSERT INTO rd_message_origins
+                     (group_id, message_id, ciphertext_sha256, sender_identity_key, sender_certificate)
+                 VALUES (?1, ?2, ?3, ?4, (SELECT id FROM rd_sender_certificates WHERE certificate = ?5))
                  ON CONFLICT (group_id, message_id) DO UPDATE SET ciphertext_sha256 = excluded.ciphertext_sha256,
-                                                                  sender_identity_key = excluded.sender_identity_key",
+                                                                  sender_identity_key = excluded.sender_identity_key,
+                                                                  sender_certificate = excluded.sender_certificate",
                 params![
                     group_id,
                     message_id,
                     origin.hash.as_slice(),
-                    origin.sender_key.as_ref().map(|key| key.as_slice())
+                    origin.sender_key.as_ref().map(|key| key.as_slice()),
+                    origin.certificate
                 ],
             )?,
             None => self.connection.execute(
@@ -1057,7 +1107,15 @@ fn check_peer_key(peer_key: &[u8]) -> Result<()> {
 fn write_origin(out: &mut Vec<u8>, origin: Option<&Origin>) -> Result<()> {
     write_short(out, origin.map_or(&[], |origin| origin.hash.as_slice()))?;
     let sender_key = origin.and_then(|origin| origin.sender_key.as_ref());
-    write_short(out, sender_key.map_or(&[], |key| key.as_slice()))
+    write_short(out, sender_key.map_or(&[], |key| key.as_slice()))?;
+    // One its reader would refuse the whole step over is left out.
+    let certificate = origin
+        .and_then(|origin| origin.certificate.as_deref())
+        .filter(|certificate| certificate.len() <= MAX_CERTIFICATE)
+        .unwrap_or_default();
+    out.extend_from_slice(&(certificate.len() as u16).to_be_bytes());
+    out.extend_from_slice(certificate);
+    Ok(())
 }
 
 fn write_entry(out: &mut Vec<u8>, seq: u64, entry: &Entry) -> Result<()> {
@@ -1277,12 +1335,23 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// A device writes both down as it decrypts a message, so a key without a hash is nobody's honest word.
+    /// A device writes them down together as it decrypts a message, so a key or a certificate without a hash is
+    /// nobody's honest word.
     fn origin(&mut self) -> Result<Option<Origin>> {
-        match (self.fixed()?, self.fixed()?) {
-            (Some(hash), sender_key) => Ok(Some(Origin { hash, sender_key })),
-            (None, None) => Ok(None),
-            (None, Some(_)) => Err(malformed()),
+        let (hash, sender_key) = (self.fixed()?, self.fixed()?);
+        let length = u16::from_be_bytes(self.take(2)?.try_into().expect("two bytes")) as usize;
+        if length > MAX_CERTIFICATE {
+            return Err(malformed());
+        }
+        let certificate = (length > 0).then(|| self.take(length)).transpose()?.map(<[u8]>::to_vec);
+        match hash {
+            Some(hash) => Ok(Some(Origin {
+                hash,
+                sender_key,
+                certificate,
+            })),
+            None if sender_key.is_none() && certificate.is_none() => Ok(None),
+            None => Err(malformed()),
         }
     }
 
@@ -1315,6 +1384,7 @@ mod tests {
     const ORIGIN: Origin = Origin {
         hash: [0x44; 32],
         sender_key: Some([0x11; 32]),
+        certificate: None,
     };
 
     struct Device {
@@ -1914,6 +1984,7 @@ mod tests {
         let origin = Origin {
             hash: [0x44; 32],
             sender_key: sender_key.map(|key| key.try_into().unwrap()),
+            certificate: None,
         };
         peer.store.set_origin(GROUP, &id, Some(&origin)).unwrap();
         let offer = peer.store.sync_offer(0, None, NOW).unwrap().bytes;
@@ -2016,6 +2087,7 @@ mod tests {
             bytes.extend_from_slice(&3u64.to_be_bytes());
             write_short(&mut bytes, hash).unwrap();
             write_short(&mut bytes, sender_key).unwrap();
+            bytes.extend_from_slice(&0u16.to_be_bytes());
             bytes.extend_from_slice(&4u32.to_be_bytes());
             bytes.extend_from_slice(b"said");
             bytes
@@ -2045,6 +2117,37 @@ mod tests {
             assert!(b.has("m"));
             assert_eq!(b.store.origin(GROUP, "m").unwrap(), origin);
         }
+    }
+
+    #[test]
+    fn a_store_that_kept_no_certificates_does_from_then_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.db");
+        let store = Store::open(&path, &[1; 32]).unwrap();
+        store.put_decrypted(&message(GROUP, "old", 1), &ORIGIN).unwrap();
+        store
+            .connection
+            .execute_batch(
+                "ALTER TABLE rd_message_origins DROP COLUMN sender_certificate; DROP TABLE rd_sender_certificates",
+            )
+            .unwrap();
+        drop(store);
+
+        let store = Store::open(&path, &[1; 32]).unwrap();
+        assert_eq!(store.origin(GROUP, "old").unwrap(), Some(ORIGIN));
+        let certified = Origin {
+            certificate: Some(b"certificate".to_vec()),
+            ..ORIGIN
+        };
+        for id in ["a", "b"] {
+            store.put_decrypted(&message(GROUP, id, 2), &certified).unwrap();
+            assert_eq!(store.origin(GROUP, id).unwrap().as_ref(), Some(&certified));
+        }
+        let kept: i64 = store
+            .connection
+            .query_row("SELECT COUNT(*) FROM rd_sender_certificates", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(kept, 1, "one row, however many messages");
     }
 
     #[test]

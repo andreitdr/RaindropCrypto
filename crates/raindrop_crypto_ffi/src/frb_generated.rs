@@ -27,8 +27,8 @@
 
 // Section: imports
 
-use crate::api::session::*;
-use crate::api::device_sync::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::device_sync::*;
+use crate::api::session::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};
 
@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
                     default_rust_auto_opaque = RustAutoOpaqueMoi,
                 );
                 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-                pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1036139285;
+                pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1036104865;
             
 
 // Section: executor
@@ -1653,6 +1653,18 @@ let api_day = <u32>::sse_decode(&mut deserializer);deserializer.end(); move |con
                          let output_ok = crate::api::device_sync::sync_tag(api_root, api_day)?;   std::result::Result::Ok(output_ok)
                     })())
                 } })
+            }fn wire__crate__api__session__verify_message_attestation_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
+                FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec,_,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "verify_message_attestation", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_certificate = <Vec<u8>>::sse_decode(&mut deserializer);
+let api_canonical = <Vec<u8>>::sse_decode(&mut deserializer);
+let api_signature = <Vec<u8>>::sse_decode(&mut deserializer);
+let api_with_files = <bool>::sse_decode(&mut deserializer);deserializer.end(); move |context|  {
+                    transform_result_sse::<_, ()>((move ||  {
+                         let output_ok = Ok::<_, ()>(crate::api::session::verify_message_attestation(api_certificate, api_canonical, api_signature, api_with_files))?;   std::result::Result::Ok(output_ok)
+                    })())
+                } })
             }fn wire__crate__api__video__video_effects_capabilities_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "video_effects_capabilities", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
             let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
@@ -1771,7 +1783,8 @@ let mut var_senderDeviceId = <String>::sse_decode(deserializer);
 let mut var_epoch = <i64>::sse_decode(deserializer);
 let mut var_sentAtUnixMs = <i64>::sse_decode(deserializer);
 let mut var_payload = <Vec<u8>>::sse_decode(deserializer);
-return crate::api::session::CachedMessage{group_id: var_groupId, message_id: var_messageId, sender_user_id: var_senderUserId, sender_device_id: var_senderDeviceId, epoch: var_epoch, sent_at_unix_ms: var_sentAtUnixMs, payload: var_payload};}
+let mut var_senderCertificate = <Option<Vec<u8>>>::sse_decode(deserializer);
+return crate::api::session::CachedMessage{group_id: var_groupId, message_id: var_messageId, sender_user_id: var_senderUserId, sender_device_id: var_senderDeviceId, epoch: var_epoch, sent_at_unix_ms: var_sentAtUnixMs, payload: var_payload, sender_certificate: var_senderCertificate};}
                 }
                 
                 impl SseDecode for crate::api::session::CryptoFailure {
@@ -2309,11 +2322,12 @@ return crate::api::video::VideoFailure{kind: var_kind, message: var_message};}
 97 => wire__crate__api__identity__sign_authority_rotation_impl(port, ptr, rust_vec_len, data_len),
 98 => wire__crate__api__identity__sign_identity_replacement_impl(port, ptr, rust_vec_len, data_len),
 99 => wire__crate__api__device_sync__sync_tag_impl(port, ptr, rust_vec_len, data_len),
-101 => wire__crate__api__video__video_effects_create_impl(port, ptr, rust_vec_len, data_len),
-102 => wire__crate__api__video__video_effects_destroy_impl(port, ptr, rust_vec_len, data_len),
-104 => wire__crate__api__video__video_effects_set_background_file_impl(port, ptr, rust_vec_len, data_len),
-105 => wire__crate__api__video__video_effects_stats_impl(port, ptr, rust_vec_len, data_len),
-106 => wire__crate__api__video__video_effects_update_impl(port, ptr, rust_vec_len, data_len),
+100 => wire__crate__api__session__verify_message_attestation_impl(port, ptr, rust_vec_len, data_len),
+102 => wire__crate__api__video__video_effects_create_impl(port, ptr, rust_vec_len, data_len),
+103 => wire__crate__api__video__video_effects_destroy_impl(port, ptr, rust_vec_len, data_len),
+105 => wire__crate__api__video__video_effects_set_background_file_impl(port, ptr, rust_vec_len, data_len),
+106 => wire__crate__api__video__video_effects_stats_impl(port, ptr, rust_vec_len, data_len),
+107 => wire__crate__api__video__video_effects_update_impl(port, ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
                 }
@@ -2328,8 +2342,8 @@ return crate::api::video::VideoFailure{kind: var_kind, message: var_message};}
                     match func_id {
                         68 => wire__crate__api__attachment__attachment_ciphertext_length_impl(ptr, rust_vec_len, data_len),
 92 => wire__crate__api__session__safety_number_impl(ptr, rust_vec_len, data_len),
-100 => wire__crate__api__video__video_effects_capabilities_impl(ptr, rust_vec_len, data_len),
-103 => wire__crate__api__video__video_effects_process_address_impl(ptr, rust_vec_len, data_len),
+101 => wire__crate__api__video__video_effects_capabilities_impl(ptr, rust_vec_len, data_len),
+104 => wire__crate__api__video__video_effects_process_address_impl(ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
                 }
@@ -2377,7 +2391,8 @@ self.sender_user_id.into_into_dart().into_dart(),
 self.sender_device_id.into_into_dart().into_dart(),
 self.epoch.into_into_dart().into_dart(),
 self.sent_at_unix_ms.into_into_dart().into_dart(),
-self.payload.into_into_dart().into_dart()
+self.payload.into_into_dart().into_dart(),
+self.sender_certificate.into_into_dart().into_dart()
                 ].into_dart()
                 }
             }
@@ -2903,7 +2918,8 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::video::VideoFailureKind> for 
 <String>::sse_encode(self.sender_device_id, serializer);
 <i64>::sse_encode(self.epoch, serializer);
 <i64>::sse_encode(self.sent_at_unix_ms, serializer);
-<Vec<u8>>::sse_encode(self.payload, serializer);}
+<Vec<u8>>::sse_encode(self.payload, serializer);
+<Option<Vec<u8>>>::sse_encode(self.sender_certificate, serializer);}
                 }
                 
                 impl SseEncode for crate::api::session::CryptoFailure {
@@ -3290,8 +3306,8 @@ crate::api::video::VideoFailureKind::Other => { 3 }
 
 // Section: imports
 
-use crate::api::session::*;
-use crate::api::device_sync::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::device_sync::*;
+use crate::api::session::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
 
@@ -3338,8 +3354,8 @@ flutter_rust_bridge::frb_generated_boilerplate_io!();
 
 // Section: imports
 
-use crate::api::session::*;
-use crate::api::device_sync::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::device_sync::*;
+use crate::api::session::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
                 use flutter_rust_bridge::for_generated::wasm_bindgen;

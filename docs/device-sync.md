@@ -98,7 +98,8 @@ entry    seq: u64 | kind: u8 | ...
            4 profile    short user_id | short key | learned_at: i64
 want     "RDSW" | version | count: u32 | seq: u64 ...
 records  "RDSR" | version | count: u32 | (seq: u64 | short sender_user_id | short sender_device_id
-                                         | epoch: u64 | hash | sender_key | length: u32 | payload) ...
+                                         | epoch: u64 | hash | sender_key
+                                         | certificate_length: u16 | certificate | length: u32 | payload) ...
 ```
 
 `after` is the position `sync_offer` was asked for; `more`, `has_expiry` and `verified` are 0 or 1. A count is at most
@@ -111,6 +112,12 @@ this person's own identity key. It takes the epoch from the ciphertext's clearte
 group now, since a commit may have landed in between, and refuses bytes that are not an application message of that
 group (`Verification`). Both are empty only for a message from before this was written down. `sync_apply` keeps them, so
 they go on to the next device.
+
+The `certificate` is the sending device's, which the message's attestation is checked against
+([Wire contracts](wire-contracts.md#message-attestation)); length 0 means none, and it is at most 1024 bytes.
+`sync_apply` takes the message but drops a certificate that does not verify, or is for another user, device or identity
+key than the record names. A certificate or `sender_key` without a hash makes the record malformed. The format version
+is still 1, since no release has shipped it.
 
 **What an entry must be.** A message comes in only as the offer named it, and only if the store would still take it. An
 offer passes over an entry whose id or group id is empty or longer than 64 bytes, so the reader can take the rest, and
@@ -246,7 +253,7 @@ and `sync_apply` take the peer's 32-byte sync key first.
 
 ## Tests
 
-`tests/device_sync.rs` (28) drives paired devices with real MLS: a paired device reads what was sent before it
+`tests/device_sync.rs` (30) drives paired devices with real MLS: a paired device reads what was sent before it
 existed; a newer synced message does not make an older one look read; a long absence made good by sync does not lose
 the sender; what a device can read itself stands over its peer's copy; another ciphertext served under a copy's id
 changes nothing and costs no message, also one of the same device and epoch, for a copy without a hash from another
@@ -257,10 +264,11 @@ taken out of a channel neither erases nor regains its history until it is back i
 only once it stands; the server's time replaces a peer's once a copy is read here, and a copy that cannot be read
 keeps the peer's; a time no clock gives is passed over and the rest of the step comes in; a message deleted on another
 device before the server delivers it is read but never stored, also from a changed identity, and a sent one is not
-remembered; a commit served as a message is refused. For a contact whose identity key changed: what one device
+remembered; a commit served as a message is refused; a synced message brings its sender's certificate, and passes it on, while an
+altered one or another device's is dropped. For a contact whose identity key changed: what one device
 accepted does not bring in messages another refuses until it accepts the key too; messages under the former key come
 in all the same, also to a device that has the new pin first; a copy read here under a refused key is held until it is
-accepted, unless it is older than the pin; a key a peer makes up raises no question. The unit tests in `sync.rs` (49)
+accepted, unless it is older than the pin; a key a peer makes up raises no question. The unit tests in `sync.rs` (50)
 cover the steps, bounds, deletion, pins, expiry, the hashes and the senders' keys, and that positions are kept per
 peer key (a key naming another's store moves nothing of it, the limit per key, a restart, a 32-byte key only, and a
 store with the old `rd_sync_peers` table opening); those in `channel.rs` (10) cover the

@@ -27,9 +27,12 @@
 //! refusing a commit is leaving the group: the group is deleted (its cached messages are kept), and
 //! the caller rejoins by external commit, which checks every member again.
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use ed25519_dalek::{Signature, VerifyingKey};
 use openmls::prelude::tls_codec::Deserialize as _;
 use openmls::prelude::*;
 use openmls_basic_credential::SignatureKeyPair;
@@ -537,6 +540,47 @@ impl Session {
         device.signer.sign(&payload).map_err(mls)
     }
 
+    /// The certificate of the device that sent each of `messages`, from the same group or not: the one MLS proved
+    /// as the message was decrypted, or that another of the person's devices handed over with it. A message from
+    /// before certificates were kept gets that of the same device in the group now, if it is there under one
+    /// key only. `None` when it is not known.
+    pub fn sender_certificates(&self, messages: &[CachedMessage]) -> Result<Vec<Option<Vec<u8>>>> {
+        let mut groups: HashMap<&[u8], Vec<DeviceCertificate>> = HashMap::new();
+        messages
+            .iter()
+            .map(|message| {
+                let origin = self.store.origin(&message.group_id, &message.message_id)?;
+                if let Some(certificate) = origin.and_then(|origin| origin.certificate) {
+                    return Ok(Some(certificate));
+                }
+                let members = match groups.entry(&message.group_id) {
+                    Entry::Occupied(known) => known.into_mut(),
+                    Entry::Vacant(unknown) => unknown.insert(self.member_certificates(&message.group_id)),
+                };
+                let mut theirs = members
+                    .iter()
+                    .filter(|m| m.user_id == message.sender_user_id && m.device_id == message.sender_device_id);
+                match (theirs.next(), theirs.next()) {
+                    (Some(only), None) => Ok(Some(only.to_bytes()?)),
+                    _ => Ok(None),
+                }
+            })
+            .collect()
+    }
+
+    /// The certificates of a group's members; none for a group this device is not in.
+    fn member_certificates(&self, group_id: &[u8]) -> Vec<DeviceCertificate> {
+        self.load_group(group_id).map_or_else(
+            |_| Vec::new(),
+            |group| {
+                group
+                    .members()
+                    .filter_map(|m| certificate_of(&m.credential, &m.signature_key).ok())
+                    .collect()
+            },
+        )
+    }
+
     fn load_device(&self) -> Result<Option<Device>> {
         self.load_device_from(META_CERTIFICATE, META_DEVICE_KEY)
     }
@@ -982,7 +1026,7 @@ impl Session {
             _ => None,
         };
         let credential = processed.credential().clone();
-        let mut sender_identity_key = Vec::new();
+        let mut sender_certificate = None;
 
         let incoming = match processed.into_content() {
             ProcessedMessageContent::ApplicationMessage(application) => {
@@ -1007,9 +1051,7 @@ impl Session {
                         }
                         return Ok(Err(Withheld {
                             group_id,
-                            sender_user_id: certificate.user_id,
-                            sender_device_id: certificate.device_id,
-                            sender_identity_key: certificate.user_identity_key,
+                            sender: certificate,
                             epoch,
                             payload: application.into_bytes(),
                             error,
@@ -1017,13 +1059,14 @@ impl Session {
                     }
                     Err(error) => return Err(error),
                 };
-                sender_identity_key = certificate.user_identity_key;
+                let sender = GroupMember {
+                    leaf_index: index.u32(),
+                    user_id: certificate.user_id.clone(),
+                    device_id: certificate.device_id.clone(),
+                };
+                sender_certificate = Some(certificate);
                 Incoming::Application {
-                    sender: GroupMember {
-                        leaf_index: index.u32(),
-                        user_id: certificate.user_id,
-                        device_id: certificate.device_id,
-                    },
+                    sender,
                     epoch,
                     payload: application.into_bytes(),
                 }
@@ -1130,7 +1173,7 @@ impl Session {
         Ok(Ok(Processed {
             group_id,
             incoming,
-            sender_identity_key,
+            sender_certificate,
         }))
     }
 
@@ -1193,7 +1236,7 @@ impl Session {
         let processed = match self.process_or_withhold(message)? {
             Ok(processed) => processed,
             Err(withheld) => {
-                let origin = Origin::new(hash, &withheld.sender_identity_key);
+                let origin = Origin::new(hash, &withheld.sender)?;
                 let (held, error) = withheld.into_held(message_id, sent_at_unix_ms);
                 self.store.hold_decrypted(&held, &origin)?;
                 return Err(error);
@@ -1203,7 +1246,7 @@ impl Session {
             Processed {
                 group_id,
                 incoming: Incoming::Application { sender, epoch, payload },
-                sender_identity_key,
+                sender_certificate: Some(certificate),
             } => {
                 let cached = CachedMessage {
                     group_id,
@@ -1215,7 +1258,7 @@ impl Session {
                     payload,
                 };
                 self.store
-                    .put_decrypted(&cached, &Origin::new(hash, &sender_identity_key))?;
+                    .put_decrypted(&cached, &Origin::new(hash, &certificate)?)?;
                 Ok(Some(cached))
             }
             _ => Ok(None),
@@ -1245,7 +1288,7 @@ impl Session {
         hash: [u8; 32],
     ) -> Result<Option<CachedMessage>> {
         let known = self.store.origin(&cached.group_id, &cached.message_id)?;
-        if known.map_or(epoch != cached.epoch, |known| known.hash != hash) {
+        if known.as_ref().map_or(epoch != cached.epoch, |known| known.hash != hash) {
             return Ok(None);
         }
         let Ok(current) = self.epoch(&cached.group_id) else {
@@ -1262,7 +1305,7 @@ impl Session {
             Ok(Ok(Processed {
                 group_id,
                 incoming: Incoming::Application { sender, epoch, payload },
-                sender_identity_key,
+                sender_certificate: Some(certificate),
             })) if is_this_message(&sender.user_id, &sender.device_id) => {
                 let read = CachedMessage {
                     group_id,
@@ -1274,16 +1317,16 @@ impl Session {
                     payload,
                 };
                 self.store
-                    .confirm_synced(&read, &Origin::new(hash, &sender_identity_key))?;
+                    .confirm_synced(&read, &Origin::new(hash, &certificate)?)?;
                 Ok(Some(read))
             }
-            Ok(Err(withheld)) if is_this_message(&withheld.sender_user_id, &withheld.sender_device_id) => {
-                let origin = Origin::new(hash, &withheld.sender_identity_key);
+            Ok(Err(withheld)) if is_this_message(&withheld.sender.user_id, &withheld.sender.device_id) => {
+                let origin = Origin::new(hash, &withheld.sender)?;
                 // The later of the peer's time and the server's: neither alone makes a message look older than the pin.
                 let sent_at = cached.sent_at_unix_ms.max(sent_at_unix_ms);
                 if !self
                     .store
-                    .refuses_sender(self.own_user_id(), &withheld.sender_user_id, Some(&origin), sent_at)?
+                    .refuses_sender(self.own_user_id(), &withheld.sender.user_id, Some(&origin), sent_at)?
                 {
                     return Ok(None);
                 }
@@ -1331,7 +1374,7 @@ impl Session {
                 sent_at_unix_ms,
                 payload: payload.to_vec(),
             },
-            &Origin::new(hash, &device.identity.user_identity_key),
+            &Origin::new(hash, &DeviceCertificate::from_bytes(&device.identity.certificate)?)?,
         )
     }
 
@@ -1377,6 +1420,30 @@ impl Session {
     }
 }
 
+/// Whether `signature` is the attestation of a message whose canonical encoding is `canonical`, by the device
+/// `certificate` ([`DeviceCertificate::to_bytes`]) is about: what [`Session::sign_message_attestation`] made, or
+/// with `with_files` what [`Session::sign_message_attestation_v2`] did. The server checks the same before it takes
+/// a report, so a message that fails here could not be reported.
+///
+/// Says nothing of whether the certificate is the right person's: the caller has it from
+/// [`Session::sender_certificates`]. One that does not verify, like a signature of the wrong length, is `false`.
+/// Weak keys, under which one signature can fit any message, are refused too.
+pub fn verify_message_attestation(certificate: &[u8], canonical: &[u8], signature: &[u8], with_files: bool) -> bool {
+    let verify = || -> Option<()> {
+        let certificate = DeviceCertificate::from_bytes(certificate).ok()?;
+        certificate.verify().ok()?;
+        let key = VerifyingKey::from_bytes(certificate.device_signature_key.as_slice().try_into().ok()?).ok()?;
+        let mut signed = if with_files {
+            MESSAGE_ATTESTATION_V2_CONTEXT.to_vec()
+        } else {
+            MESSAGE_ATTESTATION_CONTEXT.to_vec()
+        };
+        signed.extend_from_slice(canonical);
+        key.verify_strict(&signed, &Signature::from_slice(signature).ok()?).ok()
+    };
+    verify().is_some()
+}
+
 /// Signs a sign-in challenge as `device`: the context, the server's key length-prefixed, the nonce.
 fn sign_auth(device: &Device, server_key: &[u8], nonce: &[u8]) -> Result<Vec<u8>> {
     let length = u16::try_from(server_key.len())
@@ -1389,20 +1456,18 @@ fn sign_auth(device: &Device, server_key: &[u8], nonce: &[u8]) -> Result<Vec<u8>
 }
 
 /// What [`Session::process_or_withhold`] made of a message: what [`Session::process`] returns and, for an
-/// application message, the identity key its sender's certificate proved (empty for anything else).
+/// application message, its sender's certificate, checked (`None` for anything else).
 struct Processed {
     group_id: Vec<u8>,
     incoming: Incoming,
-    sender_identity_key: Vec<u8>,
+    sender_certificate: Option<DeviceCertificate>,
 }
 
 /// An application message MLS decrypted whose sender failed the identity check: what
 /// [`Session::receive_message`] needs to hold it, and the refusal to return.
 struct Withheld {
     group_id: Vec<u8>,
-    sender_user_id: String,
-    sender_device_id: String,
-    sender_identity_key: Vec<u8>,
+    sender: DeviceCertificate,
     epoch: u64,
     payload: Vec<u8>,
     error: CryptoError,
@@ -1415,13 +1480,13 @@ impl Withheld {
             message: CachedMessage {
                 group_id: self.group_id,
                 message_id: message_id.to_owned(),
-                sender_user_id: self.sender_user_id,
-                sender_device_id: self.sender_device_id,
+                sender_user_id: self.sender.user_id,
+                sender_device_id: self.sender.device_id,
                 epoch: self.epoch,
                 sent_at_unix_ms,
                 payload: self.payload,
             },
-            sender_identity_key: self.sender_identity_key,
+            sender_identity_key: self.sender.user_identity_key,
         };
         (held, self.error)
     }

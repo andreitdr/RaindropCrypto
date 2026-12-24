@@ -136,7 +136,7 @@ A Cargo workspace of three crates under `crates/`:
 | `store.rs` | `Store`: the SQLCipher-encrypted local database (own keys, identity pins, decrypted message cache) |
 | `search.rs` | The search index over the message cache (FTS5, in the same file): the queue the client reads from, indexing, edits, deletion, `search` |
 | `expiry.rs` | Forgetting on time: the `rd_message_expiry` table, `Store::set_message_expiry`, `forget_expired` and `forget_sent_before` (each erases message, held copy, search entry, expiry and origin in one transaction, in batches of 500), and `has_messages` |
-| `sync.rs` | Device sync: comparing two stores of one person on one server (`rd_sync_log` and its triggers, offer / want / records / apply, the `RDSO` / `RDSW` / `RDSR` blobs, tombstones, `last_received`, and `rd_message_origins`: the hash of the ciphertext each message was decrypted from and its sender's proven identity key). See [`docs/device-sync.md`](docs/device-sync.md) |
+| `sync.rs` | Device sync: comparing two stores of one person on one server (`rd_sync_log` and its triggers, offer / want / records / apply, the `RDSO` / `RDSW` / `RDSR` blobs, tombstones, `last_received`, and `rd_message_origins`: the hash of the ciphertext each message was decrypted from and its sender's proven identity key and certificate). See [`docs/device-sync.md`](docs/device-sync.md) |
 | `channel.rs` | The Noise channel two of a person's devices talk over (`snow`, `Noise_XXpsk0_25519_ChaChaPoly_SHA256`): the key from the root and the day (a listener takes the days either side too), a static key per install, the discovery tag |
 | `provider.rs` | `RaindropProvider`: the OpenMLS provider (RustCrypto primitives, SQLite storage in the same file) |
 | `error.rs` | `CryptoError`, the one error type |
@@ -187,11 +187,11 @@ behaviour should be a swappable seam rather than a hard-coded branch:
 
 ## Testing
 
-`cargo test` runs 130 unit tests (store, certificates, recovery, root, authority, pairing, attachments, search, profiles, expiry, sync, channel), 29 camera-effects
+`cargo test` runs 131 unit tests (store, certificates, recovery, root, authority, pairing, attachments, search, profiles, expiry, sync, channel), 29 camera-effects
 tests in `crates/raindrop_video/tests/effects.rs` (four of them only with the segmentation model
-present) plus two in `blur.rs` over its reciprocal division, and 47 integration tests (three of them ignored) in
+present) plus two in `blur.rs` over its reciprocal division, and 52 integration tests (three of them ignored) in
 `crates/raindrop_crypto/tests/session.rs`, which drive several devices, each with its own encrypted
 store on disk, exchanging the bytes a delivery service would carry. Add multi-device behaviour there.
-Twenty-eight more in `tests/device_sync.rs` cover syncing history between a person's devices.
+Thirty more in `tests/device_sync.rs` cover syncing history between a person's devices.
 The client has Dart tests that load the built library, and an integration test against a live server;
 see [`docs/testing.md`](docs/testing.md).

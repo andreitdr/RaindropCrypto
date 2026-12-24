@@ -1,6 +1,7 @@
 //! End-to-end behaviour of [`Session`]: several devices, each with its own encrypted store on disk,
 //! exchanging the bytes a delivery service would carry.
 
+use raindrop_crypto::session::verify_message_attestation;
 use raindrop_crypto::{CryptoError, Incoming, Session};
 use tempfile::TempDir;
 
@@ -1449,4 +1450,114 @@ fn print_rotation_fixture() {
     out.extend_from_slice(&next.sealed_key);
     out.extend_from_slice(&signature);
     println!("FIXTURE {}", out.iter().map(|b| format!("{b:02x}")).collect::<String>());
+}
+
+// ── Checking attestations ────────────────────────────────────────────────────────────────────────
+
+fn certificate(by: &Device, id: &str) -> Option<Vec<u8>> {
+    let message = by.session.store().message(CHANNEL, id).unwrap().unwrap();
+    by.session.sender_certificates(&[message]).unwrap().remove(0)
+}
+
+#[test]
+fn an_attestation_verifies_only_for_its_own_bytes_context_and_device() {
+    let (alice, bob) = alice_and_bob();
+    let of = |device: &Device| device.session.device().unwrap().certificate.clone();
+    let v1 = alice.session.sign_message_attestation(b"canonical").unwrap();
+    let v2 = alice.session.sign_message_attestation_v2(b"canonical").unwrap();
+
+    assert!(verify_message_attestation(&of(&alice), b"canonical", &v1, false));
+    assert!(verify_message_attestation(&of(&alice), b"canonical", &v2, true));
+
+    assert!(!verify_message_attestation(&of(&alice), b"canonical", &v1, true));
+    assert!(!verify_message_attestation(&of(&alice), b"canonical", &v2, false));
+    assert!(!verify_message_attestation(&of(&alice), b"other", &v1, false));
+    assert!(!verify_message_attestation(&of(&bob), b"canonical", &v1, false));
+    for broken in [&[][..], &v1[..63], &[0; 64], &[v1.as_slice(), &[0]].concat()] {
+        assert!(!verify_message_attestation(&of(&alice), b"canonical", broken, false));
+    }
+    // A certificate somebody altered says nothing, whatever key it names.
+    let mut altered = of(&alice);
+    *altered.last_mut().unwrap() ^= 1;
+    assert!(!verify_message_attestation(&altered, b"canonical", &v1, false));
+    assert!(!verify_message_attestation(b"", b"canonical", &v1, false));
+}
+
+#[test]
+fn a_weak_key_attests_nothing() {
+    use raindrop_crypto::identity::UserIdentity;
+
+    // The identity point: with it as the key, R = B * s and any s fit every message under a lax check.
+    let mut weak = [0; 32];
+    weak[0] = 1;
+    let certificate = UserIdentity::generate()
+        .certify_device(ALICE, ALICE_LAPTOP, &weak, 1)
+        .unwrap()
+        .to_bytes()
+        .unwrap();
+    let mut signature = [0; 64];
+    signature[0] = 1;
+    assert!(!verify_message_attestation(&certificate, b"anything", &signature, false));
+}
+
+#[test]
+fn a_message_keeps_the_certificate_of_the_device_that_sent_it() {
+    let (mut alice, bob) = alice_and_bob();
+    let bobs = bob.session.device().unwrap().certificate.clone();
+    let alices = alice.session.device().unwrap().certificate.clone();
+    receive(&alice, "m1", &send(&bob, "m1", "from bob"));
+    send(&alice, "m2", "from alice");
+    assert_eq!(certificate(&alice, "m1"), Some(bobs.clone()));
+    assert_eq!(certificate(&alice, "m2"), Some(alices));
+
+    // Bob's device leaves the group, and the message can still be checked.
+    let leaf = alice.session.members(CHANNEL).unwrap();
+    let leaf = leaf.iter().find(|m| m.user_id == BOB).unwrap().leaf_index;
+    alice.session.remove_members(CHANNEL, &[leaf]).unwrap();
+    alice.session.merge_pending_commit(CHANNEL).unwrap();
+    alice.reopen();
+    assert_eq!(certificate(&alice, "m1"), Some(bobs));
+}
+
+#[test]
+fn a_held_message_keeps_its_certificate_until_it_is_released() {
+    let (alice, bob, bob_key) = alice_with_a_stale_pin_for_bob();
+    let message = send(&bob, "m1", "held");
+    assert!(is_bob_changed(&alice.session.receive_message("m1", 0, &message)));
+    alice.session.accept_changed_identity(BOB, &bob_key).unwrap();
+    assert_eq!(certificate(&alice, "m1"), Some(bob.session.device().unwrap().certificate.clone()));
+}
+
+#[test]
+fn a_message_from_before_certificates_were_kept_takes_the_members() {
+    let (alice, bob) = alice_and_bob();
+    let sent = send(&bob, "m1", "old");
+    let read = alice.session.process(&sent).unwrap();
+    let Incoming::Application { sender, epoch, payload } = read.1 else {
+        panic!("an application message");
+    };
+    // Stored without its origin, which is what an old one looks like.
+    alice
+        .session
+        .store()
+        .put_message(&raindrop_crypto::store::CachedMessage {
+            group_id: read.0,
+            message_id: "m1".into(),
+            sender_user_id: sender.user_id,
+            sender_device_id: sender.device_id,
+            epoch,
+            sent_at_unix_ms: 0,
+            payload,
+        })
+        .unwrap();
+    assert_eq!(certificate(&alice, "m1"), Some(bob.session.device().unwrap().certificate.clone()));
+
+    // Once the device has left the group there is nowhere to take it from.
+    let leaf = alice.session.members(CHANNEL).unwrap();
+    let leaf = leaf.iter().find(|m| m.user_id == BOB).unwrap().leaf_index;
+    alice.session.remove_members(CHANNEL, &[leaf]).unwrap();
+    alice.session.merge_pending_commit(CHANNEL).unwrap();
+    assert_eq!(certificate(&alice, "m1"), None);
+    alice.session.reset_group(CHANNEL).unwrap();
+    assert_eq!(certificate(&alice, "m1"), None);
 }
