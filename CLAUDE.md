@@ -29,7 +29,8 @@ It is shared by two other projects, and several of its byte formats are a contra
 - [RaindropClient](../RaindropClient/CLAUDE.md) (Flutter) is the only consumer of the code. It compiles
   `raindrop_crypto_ffi` into the app and reaches it through generated Dart bindings.
 - [RaindropServer](../RaindropServer/CLAUDE.md) (.NET) never links this code. It parses the device
-  certificate and verifies session-binding signatures against the formats defined here, and relays the
+  certificate and verifies sign-in, session-binding, message-attestation, identity-replacement and
+  recovery-authority-rotation signatures against the formats defined here, and relays the
   opaque pairing blobs this crate produces.
 
 If a change touches a format listed in [`docs/wire-contracts.md`](docs/wire-contracts.md), update the
@@ -67,8 +68,9 @@ After changing anything under `crates/raindrop_crypto_ffi/src/api/`, regenerate 
 flutter_rust_bridge_codegen generate
 ```
 
-`flutter_rust_bridge` must be exactly **2.13.0** in three places: this crate's `Cargo.toml`
-(`=2.13.0`), `RaindropClient/pubspec.yaml`, and the installed codegen. `frb_generated.rs` is generated —
+`flutter_rust_bridge` must be exactly **2.13.0** in four places: this crate's `Cargo.toml`
+(`=2.13.0`), `RaindropClient/pubspec.yaml`, `RaindropClient/native/raindrop_crypto_builder/pubspec.yaml`
+(`flutter_rust_bridge_hooks`), and the installed codegen. `frb_generated.rs` is generated —
 never edit it by hand, and that includes `cargo fmt`: it reorders three `use` groups in that file
 (edition 2024 sorts `transform_result_dco` differently), so `cargo fmt --all --check` always reports
 it. **Leave it as the codegen wrote it** and check that every other diff it reports is dealt with.
@@ -164,7 +166,8 @@ Full reference: [`docs/architecture-overview.md`](docs/architecture-overview.md)
   `ZeroizeOnDrop`); keep it that way when adding fields.
 - **All randomness goes through `random::bytes`**, so every key comes from one place.
 - **Formats are versioned and domain-separated.** Each has a version byte and, where signed or hashed,
-  a context string (`raindrop/device-certificate/v1\n`, `raindrop/session-binding/v1\n`,
+  a context string (`raindrop/device-certificate/v1\n`, `raindrop/auth/v1\n`, `raindrop/session-binding/v1\n`,
+  `raindrop/message-attestation/v1\n` and `v2`, the key derivations under `raindrop/root/` and `raindrop/recovery/`,
   `raindrop/device-pairing/v2\n`, `raindrop/attachment/v1\n`, `raindrop/root/profile-key/v1\n`, `raindrop/identity-replacement/v1\n`, `raindrop/recovery-authority-rotation/v1\n`, `raindrop/device-sync/v1\n`, `raindrop/device-sync/psk/v1\n`, `raindrop/device-sync/tag/v1\n`). A new version is a new context, not a change to the old one.
 - **Errors are coarse on purpose.** `CryptoError` variants say *what kind* of failure it was; the detail
   string is for logs and is never parsed. The bridge maps them to `CryptoFailureKind`, which the Dart
@@ -192,6 +195,7 @@ tests in `crates/raindrop_video/tests/effects.rs` (four of them only with the se
 present) plus two in `blur.rs` over its reciprocal division, and 52 integration tests (three of them ignored) in
 `crates/raindrop_crypto/tests/session.rs`, which drive several devices, each with its own encrypted
 store on disk, exchanging the bytes a delivery service would carry. Add multi-device behaviour there.
-Thirty more in `tests/device_sync.rs` cover syncing history between a person's devices.
+Thirty more in `tests/device_sync.rs` cover syncing history between a person's devices, and five in
+`raindrop_crypto_ffi` (`src/c_api.rs`, `src/api/video.rs`) cover the camera effects' surfaces.
 The client has Dart tests that load the built library, and an integration test against a live server;
 see [`docs/testing.md`](docs/testing.md).
