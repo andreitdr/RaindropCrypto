@@ -42,7 +42,6 @@ connection on the network the devices share. No server, relay, STUN or other thi
   - [The discovery tag](#the-discovery-tag)
   - [Tickets](#tickets)
   - [On the wire](#on-the-wire)
-- [The bridge](#the-bridge)
 - [Tests](#tests)
 - [Limits](#limits)
 
@@ -74,7 +73,7 @@ another device's store and a high position, and that device's history would be p
 can only move its own positions. A store that is made again has another id, so a peer's old position is never applied to
 it.
 
-- `Store::sync_received(peer_key, store_id)` and `Store::sync_apply(peer_key, ...)`, and the `Session` and bridge
+- `Store::sync_received(peer_key, store_id)` and `Store::sync_apply(peer_key, ...)`, and the `Session`
   versions, refuse a key that is not 32 bytes (`Malformed`).
 - One key keeps positions for at most 64 stores (`MAX_STORES_PER_PEER`). Past that the oldest of that key goes, and its
   store is read again from 0, which costs only the work of passing over what is held. This was chosen over refusing the
@@ -134,7 +133,7 @@ it). A head below the position is settled this way.
 
 A reader that sees a peer's head below its own position for that peer must ask again from 0, since positions in between
 mean other entries now. The client does this
-([its doc](../../RaindropClient/docs/device-sync.md#reading-the-other-devices-log)).
+([its doc](../../RaindropClient/docs/device-sync.md#one-conversation)).
 Everything it already holds is passed over by name: a row lookup per entry, no content asked for.
 
 A hostile peer that lies about its head, or restarts the reader this way, gains nothing but that work. It can only move
@@ -378,16 +377,6 @@ early.
 
 The frames themselves are RaindropProto's [`device_sync.proto`](../../RaindropProto/raindrop/v1/device_sync.proto). No
 server sees them.
-
-## The bridge
-
-`api/device_sync.rs` has `SyncChannel` (`dial`, `listen`, `opening`, `receive`, `send`), `new_sync_key`, `new_sync_ticket`
-and `sync_tag`. `receive` returns the frames, the bytes to send back and, once the channel is open, the other side's
-`peer_key`.
-
-`CryptoSession` has `sync_store_id`, `sync_head`, `sync_received`, `sync_restart`, `sync_offer`, `sync_want`,
-`sync_records`, `sync_apply` and `last_received`. Positions cross as `i64`. `sync_received` and `sync_apply` take the
-peer's 32-byte sync key first.
 
 ## Tests
 

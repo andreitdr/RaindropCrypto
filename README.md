@@ -12,8 +12,8 @@ They are checked out side by side in one folder:
 
 | Project | What it is |
 |---|---|
-| **RaindropCrypto** (this repo) | The encryption core, its Flutter binding, and the camera effects |
-| [RaindropClient](../RaindropClient/README.md) | The Flutter app and the only caller of this code, which it compiles into itself |
+| **RaindropCrypto** (this repo) | The encryption core, and the camera effects |
+| [RaindropClient](../RaindropClient/README.md) | The app and the only caller of this code, which it compiles into itself |
 | [RaindropServer](../RaindropServer/README.md) | The self-hosted .NET backend. It never links this code, and holds only bytes it cannot read |
 | [RaindropProto](../RaindropProto/README.md) | The gRPC services and protobuf messages the client and server share |
 
@@ -22,8 +22,7 @@ They are checked out side by side in one folder:
 | Crate | Role |
 |---|---|
 | `crates/raindrop_crypto` | The encryption core |
-| `crates/raindrop_crypto_ffi` | The flutter_rust_bridge API over the core and the camera effects, in `src/api/`. `src/frb_generated.rs` is generated |
-| `crates/raindrop_video` | [Camera effects](docs/video-effects.md): background blur and replacement for a call's camera. It uses neither of the other two crates |
+| `crates/raindrop_video` | [Camera effects](docs/video-effects.md): background blur and replacement for a call's camera. It does not use the other crate |
 
 In `raindrop_crypto`, a `Session` is one device's state on one server. The crate covers:
 
@@ -49,22 +48,10 @@ From this folder:
 cargo test                           # unit + multi-device integration tests
 cargo clippy --all-targets
 cargo fmt --all
-cargo build -p raindrop_crypto_ffi   # the library the client's Dart bridge test loads
 ```
 
-`cargo fmt --all` also reformats the generated `frb_generated.rs`. Leave that file as the codegen wrote it: drop the change to
-it before you commit.
-
-After changing `crates/raindrop_crypto_ffi/src/api/`, regenerate the Dart bindings. Run this from `RaindropClient/`, which
-holds `flutter_rust_bridge.yaml`:
-
-```bash
-flutter_rust_bridge_codegen generate
-```
-
-The Flutter app builds the bridge crate by itself through `RaindropClient/native/raindrop_crypto_builder`, a Dart build
-hook that uses the toolchain pinned in `crates/raindrop_crypto_ffi/rust-toolchain.toml`. See the client's
-[crypto page](../RaindropClient/docs/crypto.md).
+The app compiles both crates from this folder by itself, with the Rust that its own `rust-toolchain.toml` pins. See the
+client's [crypto page](../RaindropClient/docs/crypto.md).
 
 ## Notes
 
@@ -75,7 +62,7 @@ hook that uses the toolchain pinned in `crates/raindrop_crypto_ffi/rust-toolchai
   `PinnedIdentityValidator` is the default. A plugin cannot supply stricter rules yet, because the seam to inject them
   [is not built](docs/identity-and-trust.md#the-validator-seam).
 - **CI** builds and tests every push to `main` and `internal`. A `vYY.M.P` tag, or a `vYY.M.P-beta.N` pre-release tag,
-  publishes prebuilt libraries. The client does not use them; it builds from source. See
+  publishes a release of the source. See
   [CI & releases](docs/ci-and-releases.md).
 
 ## Documentation

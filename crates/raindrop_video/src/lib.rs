@@ -1,20 +1,11 @@
 //! Raindrop's camera-effects core: background blur and background replacement,
 //! applied to camera frames in place.
 //!
-//! **Why this is Rust, in this workspace.** The effects have to run on all five
-//! of the client's targets, and the Flutter media library exposes no way to
-//! touch a camera frame from Dart at all — so the work has to happen in native
-//! code reached from the capture pipeline. Writing it once here, and letting
-//! the same cargokit build that already ships the encryption core carry it,
-//! means one segmentation implementation and one set of tests instead of five.
-//! The per-platform native code is then only a shim that hands over pointers.
-//!
-//! **What crosses the boundary.** Frames never reach Dart. The client holds a
-//! handle to an [`Effects`] and an address for a C function; the platform's
-//! capture pipeline calls that function per frame with the handle as context,
-//! and the planes are rewritten where they lie. There is no second track, no
-//! copy of the picture, and nothing for the frame cryptor to notice — which is
-//! what keeps the effects entirely separate from the end-to-end encryption.
+//! The client's call engine calls [`Effects::process`] for each picture on its way
+//! into the call, and the planes are rewritten where they lie. There is no second
+//! track, no copy of the picture, and nothing for the frame cryptor to notice —
+//! which is what keeps the effects entirely separate from the end-to-end
+//! encryption.
 //!
 //! ```no_run
 //! use raindrop_video::{Config, EffectKind, Effects};

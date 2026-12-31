@@ -13,21 +13,19 @@ releasing. The client's CI builds its `internal` against this repository's `inte
 
 [`docs/`](docs/README.md) is a per-feature documentation wiki for this project, meant to stay current.
 **Whenever you change a feature or add a new one — a new `Session` method, a changed byte format, a new
-error kind, a new bridge function, a new dependency — update the matching file(s) under `docs/` as part
+error kind, a new dependency — update the matching file(s) under `docs/` as part
 of that same change**, not as a follow-up. If nothing existing fits, add a new file and link it from
 `docs/README.md`.
 
 RaindropCrypto is the end-to-end encryption core for Raindrop, a decentralised, self-hosted chat
 platform — **and, since camera video, the client's camera-effects core as well**
 ([`docs/video-effects.md`](docs/video-effects.md)). The effects have nothing to do with encryption;
-they live here because they are Rust that has to reach all five of the client's targets, which is
-exactly what this workspace's build hook already does, and because the Flutter media library
-exposes no way to touch a camera frame from Dart at all.
+they live here because they are Rust that only the client uses, like the rest.
 
 It is shared by two other projects, and several of its byte formats are a contract with them:
 
-- [RaindropClient](../RaindropClient/CLAUDE.md) (Flutter) is the only consumer of the code. It compiles
-  `raindrop_crypto_ffi` into the app and reaches it through generated Dart bindings.
+- [RaindropClient](../RaindropClient/CLAUDE.md) (Rust) is the only consumer of the code. It compiles these
+  crates into the app, by path, from the folder beside its own.
 - [RaindropServer](../RaindropServer/CLAUDE.md) (.NET) never links this code. It parses the device
   certificate and verifies sign-in, session-binding, message-attestation, identity-replacement and
   recovery-authority-rotation signatures against the formats defined here, and relays the
@@ -35,11 +33,11 @@ It is shared by two other projects, and several of its byte formats are a contra
 
 If a change touches a format listed in [`docs/wire-contracts.md`](docs/wire-contracts.md), update the
 server's [`docs/e2ee.md`](../RaindropServer/docs/e2ee.md) and the client's
-[`docs/crypto.md`](../RaindropClient/docs/crypto.md) in the same change, and the C# and Dart code that
-reads it. Neither can be checked against another implementation than the one in this crate.
+[`docs/crypto.md`](../RaindropClient/docs/crypto.md) in the same change, and the C# and the client's Rust
+that reads it. Neither can be checked against another implementation than the one in this crate.
 
 This project is Rust, and the Rust lives here, in its own top-level folder, on purpose: it is never
-placed inside the Flutter client or the .NET server trees.
+placed inside the client's or the .NET server's trees.
 
 ## Commands
 
@@ -55,41 +53,22 @@ Build and test (from this folder):
 cargo test                           # unit tests + the multi-device integration tests
 cargo clippy --all-targets
 cargo fmt --all
-cargo build -p raindrop_crypto_ffi   # the library the client's Dart bridge test loads
 ```
 
 `rustfmt.toml` sets `max_width = 120`. The workspace is edition 2024, `publish = false`, licence
 `UNLICENSED`.
 
-After changing anything under `crates/raindrop_crypto_ffi/src/api/`, regenerate the Dart bindings from
-`RaindropClient/`, which holds `flutter_rust_bridge.yaml`:
-
-```bash
-flutter_rust_bridge_codegen generate
-```
-
-`flutter_rust_bridge` must be exactly **2.13.0** in four places: this crate's `Cargo.toml`
-(`=2.13.0`), `RaindropClient/pubspec.yaml`, `RaindropClient/native/raindrop_crypto_builder/pubspec.yaml`
-(`flutter_rust_bridge_hooks`), and the installed codegen. `frb_generated.rs` is generated —
-never edit it by hand, and that includes `cargo fmt`: it reorders three `use` groups in that file
-(edition 2024 sorts `transform_result_dco` differently), so `cargo fmt --all --check` always reports
-it. **Leave it as the codegen wrote it** and check that every other diff it reports is dealt with.
-
-The Flutter app builds `raindrop_crypto_ffi` by itself through the Dart build hook in
-`RaindropClient/native/raindrop_crypto_builder/hook/build.dart` (`flutter_rust_bridge_hooks`; cargokit is gone);
-there is no separate build step for the app. The hook needs the exact toolchain pinned in
-`crates/raindrop_crypto_ffi/rust-toolchain.toml` (channel 1.99.1 and every target the client ships):
-`rustup toolchain install` inside that folder installs it. Only builds started inside that folder see
-the pin; this workspace's own CI and `cargo` from the root still use stable. The first build takes
-a few minutes, mostly SQLCipher and OpenMLS. `[profile.dev.package."*"] opt-level = 2` keeps debug test
-runs quick, because the tests run real key derivations.
+The app compiles these crates by itself, with the Rust that `RaindropClient/rust-toolchain.toml` pins; this
+workspace's own CI and `cargo` from this folder use stable. The first build takes a few minutes, mostly SQLCipher
+and OpenMLS. `[profile.dev.package."*"] opt-level = 2` keeps debug test runs quick, because the tests run real key
+derivations. After a change here, run the client's tests too.
 
 ## Warnings are errors; no release with either
 
 **A release cannot be published while any platform has a compilation error, and every warning is an
 error.** `Cargo.toml`'s `[workspace.lints.rust]` denies `warnings` for every crate (each has
 `[lints] workspace = true`; a new crate must too), so a warning fails `cargo build` here, in CI on
-Linux, macOS and Windows, and in the client's build hook for Android and iOS — and a failing CI
+Linux, macOS and Windows, and in the client's build for Android and iOS — and a failing CI
 stops `release.yml` before anything is published. When you see a warning, fix it in the same change;
 never ship around it with `#[allow(...)]` or by loosening the lint. An `allow` is only for a lint that is
 wrong about correct code, scoped to the item, with a comment saying why. Code behind
@@ -98,24 +77,18 @@ it clean. See [`docs/ci-and-releases.md`](docs/ci-and-releases.md).
 
 ## Architecture
 
-A Cargo workspace of three crates under `crates/`:
+A Cargo workspace of two crates under `crates/`:
 
-- **`raindrop_crypto`** — the core, plain Rust, no Flutter. **It does no networking**: it turns
+- **`raindrop_crypto`** — the core, plain Rust. **It does no networking**: it turns
   intentions ("send this", "add these devices") into bytes for the caller to deliver, and delivered
   bytes into plaintext or state changes. That keeps the delivery service out of the crypto code and
   makes the whole crate testable without a server.
-- **`raindrop_crypto_ffi`** — the flutter_rust_bridge layer (`src/api/`), a thin wrapper over
-  `Session`. `src/frb_generated.rs` is generated. It also carries the camera effects, which have two
-  more surfaces because frames must not cross the bridge: `src/c_api.rs`, one `extern "C"` function
-  Apple's capture pipeline calls by address, and `src/jni_api.rs`, the same for Android, bound by name
-  as `com.raindrop.video.NativeFrameProcessor.processI420` — **a Java class name this workspace owns**
-  and the client declares. See [`docs/video-effects.md`](docs/video-effects.md#the-three-surfaces).
 - **`raindrop_video`** — the camera-effects core: background blur and background replacement, applied
   to I420 camera frames **in place**, so there is no second track and the frame cryptor never notices.
-  It depends on neither of the others and holds no key material. Its one `unsafe` is `frame.rs`, the
+  It does not depend on the other crate and holds no key material. Its one `unsafe` is `frame.rs`, the
   borrowed-frame boundary; everything else is safe Rust over slices. Segmentation is behind the
-  `Segmenter` trait: MediaPipe's Selfie Segmentation as ONNX, run by `tract` (pure Rust, so the build hook
-  needs no toolchain of its own), with a deterministic fallback. The model **is** committed
+  `Segmenter` trait: MediaPipe's Selfie Segmentation as ONNX, run by `tract` (pure Rust, so the app's
+  build needs no other toolchain), with a deterministic fallback. The model **is** committed
   (`models/selfie_segmenter_v1.onnx`, Apache-2.0, ~440 KB, `include_bytes!`d when `build.rs` sees it),
   and `models/convert.py` rebuilds and re-verifies it from Google's published TensorFlow Lite file —
   read its README before touching either. A checkout without the file still builds: `cfg(bundled_model)`
@@ -170,11 +143,7 @@ Full reference: [`docs/architecture-overview.md`](docs/architecture-overview.md)
   `raindrop/message-attestation/v1\n` and `v2`, the key derivations under `raindrop/root/` and `raindrop/recovery/`,
   `raindrop/device-pairing/v2\n`, `raindrop/attachment/v1\n`, `raindrop/root/profile-key/v1\n`, `raindrop/identity-replacement/v1\n`, `raindrop/recovery-authority-rotation/v1\n`, `raindrop/device-sync/v1\n`, `raindrop/device-sync/psk/v1\n`, `raindrop/device-sync/tag/v1\n`). A new version is a new context, not a change to the old one.
 - **Errors are coarse on purpose.** `CryptoError` variants say *what kind* of failure it was; the detail
-  string is for logs and is never parsed. The bridge maps them to `CryptoFailureKind`, which the Dart
-  side branches on.
-- **The bridge uses flat structs, not data-carrying enums** (`CryptoFailure`, `ProcessedMessage` carry a
-  `kind` plus optional fields), so the generated Dart needs no `freezed` and there is no `build_runner`
-  step. Keep new bridge types flat.
+  string is for logs and is never parsed.
 
 ### Extension points
 
@@ -184,7 +153,7 @@ behaviour should be a swappable seam rather than a hard-coded branch:
 - `validation::CredentialValidator` decides whether a group member is who they claim to be. The default
   is `PinnedIdentityValidator`. **Caveat:** `Session::validator()` currently constructs the default
   directly, so a custom validator is a trait to implement but not yet something a `Session` accepts.
-  Making it injectable (and exposing it through the bridge) is the next step for this seam.
+  Making it injectable is the next step for this seam.
 - The MLS provider (`RaindropProvider`) and the store are separate types behind `Session`, so a storage
   or crypto backend can change without touching the group logic.
 
@@ -195,7 +164,5 @@ tests in `crates/raindrop_video/tests/effects.rs` (four of them only with the se
 present) plus two in `blur.rs` over its reciprocal division, and 52 integration tests (three of them ignored) in
 `crates/raindrop_crypto/tests/session.rs`, which drive several devices, each with its own encrypted
 store on disk, exchanging the bytes a delivery service would carry. Add multi-device behaviour there.
-Thirty more in `tests/device_sync.rs` cover syncing history between a person's devices, and five in
-`raindrop_crypto_ffi` (`src/c_api.rs`, `src/api/video.rs`) cover the camera effects' surfaces.
-The client has Dart tests that load the built library, and an integration test against a live server;
-see [`docs/testing.md`](docs/testing.md).
+Thirty more in `tests/device_sync.rs` cover syncing history between a person's devices. The client's own tests
+use these crates throughout, several of them against a live server; see [`docs/testing.md`](docs/testing.md).

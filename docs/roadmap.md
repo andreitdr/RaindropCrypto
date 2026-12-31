@@ -79,7 +79,6 @@ devices talk over.
 |---|---|---|
 | The effects | The I420 frame boundary (stride-safe), background blur and replacement, mask stretching and temporal smoothing, the two-clock pipeline and the degradation ladder | [Camera effects](video-effects.md) |
 | Segmentation | MediaPipe's Selfie Segmentation run by `tract`. The model is committed, with `models/convert.py` to rebuild and re-verify it | [Camera effects](video-effects.md#segmentation) |
-| Reaching them | Three surfaces: flutter_rust_bridge for control, one `extern "C"` function Apple's capture pipeline calls by address, and a JNI entry point for Android, which cannot be handed one | [Camera effects](video-effects.md#the-three-surfaces) |
 
 The client offers them on macOS, iOS and Android.
 
@@ -87,9 +86,8 @@ The client offers them on macOS, iOS and Android.
 
 | Area | What works | Doc |
 |---|---|---|
-| Flutter bridge | `raindrop_crypto_ffi` over flutter_rust_bridge 2.13.0, flat bridge types with a `kind` enum (no `freezed`, no `build_runner`), `CryptoFailureKind` error mapping | [Flutter bridge](flutter-bridge.md) |
 | Tests | Unit tests plus multi-device integration scenarios: adds, external joins, removals, commit races, restarts, an impostor refused | [Testing & building](testing.md) |
-| CI | Build and test on every push to `main` and `internal`; release libraries packaged on a release or beta tag | [CI & releases](ci-and-releases.md) |
+| CI | Build and test on every push to `main` and `internal`; a release of the source on a release or beta tag | [CI & releases](ci-and-releases.md) |
 
 ## Not implemented yet
 
@@ -118,12 +116,10 @@ The client records what was and was not tried on real hardware
 
 ### Packaging and bindings
 
-- **A C or C# binding to the encryption core.** Its only binding is the Flutter one. The server needs none, by design:
+- **A C or C# binding to the encryption core.** It is used from Rust alone. The server needs none, by design:
   it parses certificates and MLS framing itself, from the formats in [Wire contracts](wire-contracts.md).
-- **Published crates.** All three crates are `publish = false` and versioned `0.1.0`. Releases ship built libraries, not
-  a registry package. [CI & releases](ci-and-releases.md)
-- **Windows and Android release artefacts.** `release.yml` packages Linux and macOS libraries only. The client builds
-  the crate itself for every platform it targets, so nothing depends on these.
+- **Published crates.** Both crates are `publish = false` and versioned `0.1.0`. Releases are of the source, not a
+  registry package. [CI & releases](ci-and-releases.md)
 
 ## Deliberately not planned
 

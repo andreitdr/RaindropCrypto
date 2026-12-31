@@ -46,8 +46,8 @@ With the file here, `build.rs` sets `cfg(bundled_model)`, `OnnxSegmenter::bundle
 it. A checkout *without* the file still builds: the crate falls back to `CentreOvalSegmenter` and four tests are left
 out.
 
-That fallback is for the crate's own sake, not for shipping. The Flutter bridge refuses to create effects at all when
-no model is bundled, because an oval where a person should be is worse than a plain camera.
+That fallback is for the crate's own sake, not for shipping. An oval where a person
+should be is worse than a plain camera.
 
 ## Rebuilding it
 
@@ -90,7 +90,6 @@ Four things that cost time to find out:
 
 - **Committed, not downloaded at build time.** A build that reaches the network breaks when someone else's bucket
   moves, and a model fetched at build time is one nobody has checked.
-- **`include_bytes!`, not a Flutter asset.** There is then no asset path per platform, no `rootBundle` on five targets,
-  and no file to go missing at runtime. A few hundred kilobytes in the binary is nothing beside OpenMLS and SQLCipher.
+- **`include_bytes!`, not a file beside the app.** There is then no path per platform and no file to go missing at runtime. A few hundred kilobytes in the binary is nothing beside OpenMLS and SQLCipher.
 - **A new model is a new filename**, with a new `MODEL_FILE` and new `bundled_model` wiring, never an edit in place. The
   encryption core's byte formats follow the same rule: a new version is a new context.

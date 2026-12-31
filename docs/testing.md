@@ -18,7 +18,7 @@ The toolchain, the commands, and what each group of tests covers.
   - [Attestations](#attestations)
   - [Fixtures for the server](#fixtures-for-the-server)
 - [Device sync tests](#device-sync-tests)
-- [Bridge and camera-effects tests](#bridge-and-camera-effects-tests)
+- [Camera-effects tests](#camera-effects-tests)
 - [Testing from the client](#testing-from-the-client)
 
 ## Building
@@ -31,8 +31,8 @@ If you installed `rustup` with Homebrew, it is keg-only and not on the shell's `
 export PATH=/opt/homebrew/opt/rustup/bin:$PATH
 ```
 
-This workspace builds with stable. The Flutter app's build hook uses the exact toolchain pinned in
-`crates/raindrop_crypto_ffi/rust-toolchain.toml`, which only builds started inside that folder see.
+This workspace builds with stable. The app compiles it with the Rust that the client's
+[`rust-toolchain.toml`](../../RaindropClient/rust-toolchain.toml) pins.
 
 ### Commands
 
@@ -42,19 +42,11 @@ From this folder (`RaindropCrypto/`):
 cargo test                           # unit + multi-device integration tests
 cargo clippy --all-targets
 cargo fmt --all                      # rustfmt.toml: max_width = 120
-cargo build -p raindrop_crypto_ffi   # the library the client's Dart bridge test loads
 ```
-
-`cargo fmt --all` also reorders three `use` groups in the generated `frb_generated.rs`. Drop that one change
-before committing: the file stays as the codegen wrote it, so `cargo fmt --all --check` always reports it.
 
 `[profile.dev.package."*"] opt-level = 2` in the workspace `Cargo.toml` is deliberate. Crypto code is slow and hard to
 profile unoptimised, and the tests run real key derivations (Argon2id, MLS), so without it `cargo test` would be
 noticeably slower.
-
-After touching `crates/raindrop_crypto_ffi/src/api/`, run `flutter_rust_bridge_codegen generate` from
-`RaindropClient/`. That, and the 2.13.0 version pin, are in
-[Flutter bridge](flutter-bridge.md#building-and-regenerating).
 
 ## Unit tests of `raindrop_crypto`
 
@@ -291,11 +283,7 @@ server's tests verify its sign-in and identity-replacement checks against
   in.
 - A synced message brings its sender's certificate, and a peer cannot pass off another.
 
-## Bridge and camera-effects tests
-
-`raindrop_crypto_ffi` is a thin conversion layer over `Session`, exercised by the client's Dart tests. It has five
-tests of its own, two in `c_api.rs` and three in `api/video.rs`, about what a panic or a poisoned lock does to camera
-frames.
+## Camera-effects tests
 
 `raindrop_video` has 29 tests in `tests/effects.rs`, four of them only with the segmentation model present, plus two in
 `blur.rs`. They drive the effects over real frames with real stride padding. What they cover, and the hand-wound clock
@@ -303,16 +291,8 @@ and known segmenters that carry them, is in [Camera effects](video-effects.md#te
 
 ## Testing from the client
 
-The client has its own tests that exercise this crate through the bridge. Its
-[crypto doc](../../RaindropClient/docs/crypto.md#tests) has the current list. In outline:
+The client's own tests use these crates throughout, several of them against a real RaindropServer, which they build and
+start themselves: signing in, session binding, revoked devices, delivery, encrypted messages, files, device sync and calls.
+See [its architecture page](../../RaindropClient/docs/architecture.md#tests-against-real-servers).
 
-- **A Dart test runs the facade against the real built library.** Build it first with
-  `cargo build -p raindrop_crypto_ffi` here; without it, the test skips itself. It checks, among other things, that
-  `CryptoFailure` carries the pinned and presented keys across the bridge, and that a refused join shows up in
-  `pendingIdentityChanges` and is cleared by accepting the presented key. After a change to the bridge, regenerate the
-  Dart bindings first or this test cannot compile.
-- **Integration tests run the real Rust core against a real RaindropServer.** They cover the parts that need a server:
-  signing the first device in, session binding (including a signature from the wrong key), an impostor certificate,
-  revocation ending a session, the unbound-session restriction, delivery, encrypted messages and more. They skip
-  themselves unless `RAINDROP_TEST_SERVER=host:port` names a server and the library is built. Some need a server with a
-  fresh database.
+What an earlier version of the client wrote is kept there as samples, so a change to a format shows up as a test that fails.

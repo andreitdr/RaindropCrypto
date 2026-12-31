@@ -75,7 +75,7 @@ and its WAL. A wrong key is refused, and the right key still opens it afterwards
 ### Where the file and key live
 
 That is the client's concern. It keeps the store at `<app support>/crypto/raindrop-<serverId>.db`. The key is
-`server.<id>.dbkey` in `SecureStore`, which is the platform keystore (`flutter_secure_storage`) and never beside the file.
+`server.<id>.dbkey` in the platform's keystore, and never beside the file.
 The client deletes both when a server is forgotten. See its [crypto doc](../../RaindropClient/docs/crypto.md).
 
 ## Tables

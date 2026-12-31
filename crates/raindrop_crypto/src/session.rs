@@ -151,7 +151,7 @@ pub enum Incoming {
         removed_self: bool,
     },
     /// Never returned: Raindrop changes groups only by commit, and `process` refuses standalone
-    /// proposals. Kept so the bridge's `ProcessedKind` does not change.
+    /// proposals.
     Proposal,
     /// This device's own application message echoed back; its plaintext is already in the cache.
     OwnMessage { epoch: u64 },

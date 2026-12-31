@@ -23,9 +23,6 @@ pub struct Background {
 
 impl Background {
     /// Reads a picture off disk.
-    ///
-    /// Decoding happens here rather than in the caller so the pixels never
-    /// cross the Dart bridge — a 4K photograph would be 24 MB of Dart list.
     pub fn from_file(path: &str) -> Result<Self, Error> {
         let image = image::open(path)
             .map_err(|_| Error::BadBackground("that file could not be read as a picture"))?

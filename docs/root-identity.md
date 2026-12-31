@@ -6,7 +6,7 @@ derived and sealed from it, how a new device gets it, and how it is replaced aft
 
 Code: `root.rs`, `recovery.rs`, `pairing.rs`, `authority.rs`, `profile.rs` and a few `Session` methods
 (`create_identity_from_root` and `create_identity_from_root_for`, `sign_auth_challenge`, `export_pins` / `import_pins`,
-and the [staged identity](#the-staged-identity)). Bridge: `api/identity.rs`.
+and the [staged identity](#the-staged-identity)).
 
 ## Contents
 
@@ -33,7 +33,7 @@ and the [staged identity](#the-staged-identity)). Bridge: `api/identity.rs`.
 
 ## Status
 
-The core, its bridge functions and its tests are in place. The server accepts the sign-in signature and stores and
+The core and its tests are in place. The server accepts the sign-in signature and stores and
 relays the blobs ([its E2EE doc](../../RaindropServer/docs/e2ee.md)), and the client is built on it
 ([its identity doc](../../RaindropClient/docs/identity.md)).
 
@@ -216,13 +216,12 @@ stolen *unlocked* can therefore prove everything its owner can, except that it h
 asks for exactly that. It puts a new root in place on every server and keeps the same account id, username, roles and
 authorship.
 
-Code: `authority.rs`. Bridge: `api/identity.rs`, `api/session.rs`.
+Code: `authority.rs`.
 
 ### The recovery authority
 
 - **The recipient.** The words make an X25519 key pair (`RecoveryKey::recipient`; HKDF context
   `raindrop/recovery/authority/v1\n`). Devices keep the public half (`RecoveryRecipient`), which can seal and not open.
-  The bridge's `NewRecovery.recipient` and `recovery_recipient_from_words` give it.
 - **The authority.** For each server a device makes a random Ed25519 key (`RecoveryRecipient::new_authority`), seals its
   seed to the recipient and forgets it. The server keeps the public key, the sealed seed (the `RDRA` blob
   [above](#sealed-formats)) and the lookup id the recovery seed names. A server joined later therefore needs no words,
@@ -244,8 +243,8 @@ tries both as if they were words.
 **A rotation.** New words make a new recipient and a new authority. `RecoveryKey::sign_rotation` has the *current* words
 sign that authority in the old one's place
 (`Rotation`; [format](wire-contracts.md#recovery-authority-and-identity-replacement-signature)), so the old words can no
-longer replace the identity on that server. The bridge's entry point is `sign_authority_rotation`, which gives
-`BackupLocked` for words that are not the current ones.
+longer replace the identity on that server. Words that are not the current
+ones are `BackupLocked`.
 
 ### The staged identity
 

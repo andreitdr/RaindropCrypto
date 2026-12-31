@@ -116,7 +116,7 @@ messages are unaffected and still return `OwnMessage`.
 
 All three clear the group's proposal store before committing, so a commit only ever carries the proposals this device
 made for it. When to rotate is the client's choice
-([Rotating a device's own keys](../../RaindropClient/docs/crypto.md#rotating-a-devices-own-keys)).
+([Rotating a device's own keys](../../RaindropClient/docs/crypto.md#groups)).
 
 `members(group_id)` lists every device in the group as a `GroupMember { leaf_index, user_id, device_id }`, with the user
 and device read from the certificate. `retired_members(group_id)` lists the leaves that are this person's own devices
@@ -173,8 +173,7 @@ is stored for a message that [was already deleted](device-sync.md#deletion).
 | `OwnMessage { epoch }` | This device's own application message echoed back. Its plaintext is already in the cache |
 
 - Raindrop changes a group only by commit. A standalone proposal, including an external join proposal from a non-member,
-  is refused with `Verification` and never stored. The `Proposal` variant is kept only so the bridge's `ProcessedKind`
-  does not change.
+  is refused with `Verification` and never stored. The `Proposal` variant is never returned.
 - An own commit this device does not hold as pending is refused with `ResyncRequired`
   ([above](#recognising-the-devices-own-commit)).
 - **A commit that fails validation (`IdentityChanged`, `Verification`) deletes the group** before the error returns,
@@ -214,7 +213,7 @@ does before it takes a report. What the canonical bytes hold is in
 The certificate to check against comes from `sender_certificates(messages)`. For each message it gives the certificate
 MLS proved when the message was decrypted, or the one another of the person's devices handed over with it. A message from
 before certificates were kept gets that of the same device in the group now, if it is there under one key only.
-Otherwise the answer is `None`. The bridge puts the certificate on each `CachedMessage` it returns.
+Otherwise the answer is `None`.
 
 ### Why there is a message cache
 
@@ -249,13 +248,12 @@ rotate when somebody leaves.
 The delivery service cannot read a commit, so it accepts one that no member can process: garbage that does not decrypt,
 or a commit adding a device whose certificate does not verify. The core does this with it:
 
-- A commit that does not decrypt or parse is refused (`Mls`/`Malformed`, reaching the client as
-  `CryptoFailureKind::Other`/`Malformed`) and **changes nothing**. The group stays at its epoch, so every later `process`
+- A commit that does not decrypt or parse is refused (`Mls`/`Malformed`) and **changes nothing**. The group stays at its epoch, so every later `process`
   of the log stops at the same commit.
 - A commit that fails validation (`Verification`) resets the group, as [above](#process).
 
 Neither is recoverable inside the group, because every later commit builds on the broken one. The client
-(`ChannelGroups`, see [Recovering a group](../../RaindropClient/docs/crypto.md#recovering-a-group)) resets its copy and
+(see [its groups](../../RaindropClient/docs/crypto.md#groups)) resets its copy and
 tries once to rejoin from the published group info. If that fails it reports the commit to the server, which starts a new
 generation of the channel's group (see the server's
 [Recovering a broken group](../../RaindropServer/docs/e2ee.md#recovering-a-broken-group)).
@@ -286,5 +284,5 @@ with nothing.
 (the channel was deleted, or this device was removed from it), so its cached and held messages go too.
 
 `Store::delete_message` and `delete_group_messages` remove plaintext and what is kept about it, without touching MLS state
-([Deleting messages](local-store.md#deleting-messages)). The bridge exposes the first as `forgetMessage`. Messages that
+([Deleting messages](local-store.md#deleting-messages)). Messages that
 disappear are erased by time instead, see [Forgetting on time](local-store.md#forgetting-on-time).

@@ -1,7 +1,7 @@
 # CI & releases
 
-What the two GitHub Actions workflows in [`.github/workflows/`](../.github/workflows) do, how a release or a beta is
-made, and why the client does not use the libraries a release publishes.
+What the two GitHub Actions workflows in [`.github/workflows/`](../.github/workflows) do, and how a release or a beta is
+made.
 
 ## Contents
 
@@ -9,9 +9,7 @@ made, and why the client does not use the libraries a release publishes.
   - [Jobs](#jobs)
   - [Warnings are errors](#warnings-are-errors)
   - [Before pushing](#before-pushing)
-- [`release.yml`: package and publish](#releaseyml-package-and-publish)
-  - [Stages](#stages)
-  - [Who uses the artefacts](#who-uses-the-artefacts)
+- [`release.yml`: publish](#releaseyml-publish)
 - [Making a release](#making-a-release)
   - [`release.sh`](#releasesh)
   - [Version numbers](#version-numbers)
@@ -37,14 +35,14 @@ On Windows the vendored OpenSSL needs Strawberry Perl, NASM and a short `CARGO_T
 
 `--locked` makes `Cargo.lock` authoritative. A dependency bump has to be committed; it cannot happen on the runner.
 
-Android and iOS are not built here. The client's CI compiles this workspace for both through its build hook, with the
+Android and iOS are not built here. The client's CI compiles these crates for both as parts of the app, with the
 same lints. What the tests cover is in [Testing & building](testing.md).
 
 ### Warnings are errors
 
 `[workspace.lints.rust]` in `Cargo.toml` sets `warnings = "deny"`, and every crate opts in with
-`[lints] workspace = true`. A warning therefore fails `cargo build` locally, on every CI platform and inside the
-client's build hook. Dependencies from crates.io are exempt, because cargo caps their lints.
+`[lints] workspace = true`. A warning therefore fails `cargo build` locally, on every CI platform and in the client's
+build. Dependencies from crates.io are exempt, because cargo caps their lints.
 
 A failing `build` stops `release.yml`, so **no release is published while any platform has a compilation error or a
 warning**. Fix the warning. Do not `#[allow]` it to get a build through unless the code is right and the lint is
@@ -58,10 +56,7 @@ CI runs neither Clippy nor `cargo fmt`, so run them yourself:
 cargo clippy --all-targets && cargo fmt --all
 ```
 
-Then undo the formatter's change to the generated `frb_generated.rs`; see
-[Testing and building](testing.md#building).
-
-## `release.yml`: package and publish
+## `release.yml`: publish
 
 A pushed version tag starts it:
 
@@ -70,24 +65,15 @@ A pushed version tag starts it:
 | `v[0-9]+.[0-9]+.[0-9]+` | A release, tagged on `main` |
 | `v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+` | A [beta](#betas), tagged on `internal` |
 
-### Stages
-
 1. **`ci`** reruns `ci.yml` against the tagged commit. Any compilation error or warning on any platform stops the
    release here.
-2. **`package`** runs on `ubuntu-latest` and `macos-latest`. It runs
-   `cargo build --release --locked -p raindrop_crypto_ffi`, then tars whichever of
-   `libraindrop_crypto_ffi.{so,dylib,a}` exist into `RaindropCrypto-<version>-<linux|macos>.tar.gz`.
-3. **`release`** reads the changelog from the annotated tag (its message minus the subject line, written there by
-   `release.sh`) and runs `gh release create <tag> dist/* --verify-tag --notes-file notes.md`, so the changelog becomes
-   the release notes. A lightweight tag pushed by hand carries none, and the release falls back to `--generate-notes`.
+2. **`release`** reads the changelog from the annotated tag (its message minus the subject line, written there by
+   `release.sh`) and publishes it with the source. A lightweight tag pushed by hand carries none, and the release falls
+   back to `--generate-notes`.
 
-### Who uses the artefacts
-
-They are a convenience for anything that wants a prebuilt library. **The Flutter client does not use them.** It
-compiles this workspace from source through
-[`native/raindrop_crypto_builder`](../../RaindropClient/docs/crypto.md#building), from the sibling checkout. On CI that
-checkout is not a matching tag: it is this repository's current `main` for the client's `main` and release tags, and
-its current `internal` for everything else, beta tags included.
+The client compiles these crates from the checkout beside its own. On CI that is not a matching tag: it is this
+repository's current `main` for the client's `main` and release tags, and its current `internal` for everything else,
+beta tags included.
 
 ## Making a release
 
@@ -133,15 +119,14 @@ release or beta, and a release's from the previous release.
 
 ## What CI does not do
 
-- It publishes nothing to crates.io: all three crates are `publish = false`.
-- It makes no Windows or Android artefacts (see [Roadmap](roadmap.md)).
+- It publishes nothing to crates.io: both crates are `publish = false`.
+- It attaches nothing to a release: the client compiles the source, and nobody else uses it.
 - It has no Clippy, rustfmt, audit or coverage gate. Compiler warnings *are* a gate, as above.
 - It has no PR trigger, only `push` to `main` and `internal`.
 
 ## Related
 
 - [Testing & building](testing.md): the toolchain, the commands, what the tests cover.
-- The client's [crypto doc](../../RaindropClient/docs/crypto.md): how the app compiles this crate. The
-  `flutter_rust_bridge` version everything must agree on is in [Flutter bridge](flutter-bridge.md#the-version-pin).
+- The client's [crypto doc](../../RaindropClient/docs/crypto.md): where the app uses this code.
 - The other projects' pipelines: [RaindropServer](../../RaindropServer/docs/ci-and-releases.md),
   [RaindropClient](../../RaindropClient/docs/ci-and-releases.md).

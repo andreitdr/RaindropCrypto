@@ -16,29 +16,24 @@ How this workspace is laid out, what the encryption core does and leaves to its 
 
 ## The workspace
 
-RaindropCrypto is a Cargo workspace (`Cargo.toml`, `resolver = "3"`, edition 2024) of three crates. It sits beside the
-Flutter client and the .NET server as its own top-level folder, and is not part of either tree.
+RaindropCrypto is a Cargo workspace (`Cargo.toml`, `resolver = "3"`, edition 2024) of two crates. It sits beside the
+client and the .NET server as its own top-level folder, and is not part of either tree.
 
 ```
 RaindropCrypto/
   Cargo.toml              workspace; release profile is LTO + one codegen unit
   rustfmt.toml            max_width = 120
   crates/
-    raindrop_crypto/      the encryption core (plain Rust, no Flutter)
+    raindrop_crypto/      the encryption core (plain Rust)
       src/                one file per module, listed below
       tests/              session.rs (multi-device), device_sync.rs (history between a person's devices)
-    raindrop_crypto_ffi/  the flutter_rust_bridge layer
-      src/api/            hand-written: what Dart can call
-      src/c_api.rs        the camera effects' per-frame function, as plain C
-      src/jni_api.rs      the same for Android
-      src/frb_generated.rs  generated, never edited
-    raindrop_video/       the camera-effects core, which uses neither of the others
+    raindrop_video/       the camera-effects core, which does not use the other
       models/             the segmentation model, and the script that rebuilds it
   docs/                   this wiki
 ```
 
-The rest of this page is about `raindrop_crypto`. The bridge is in [Flutter bridge](flutter-bridge.md) and
-`raindrop_video` in [Camera effects](video-effects.md).
+The rest of this page is about `raindrop_crypto`. `raindrop_video` is in
+[Camera effects](video-effects.md).
 
 ## What the core does, and does not do
 
@@ -51,7 +46,7 @@ The rest of this page is about `raindrop_crypto`. The bridge is in [Flutter brid
 | Keep every private key in an encrypted local database | Choose or hold the database key. The client keeps the 32-byte key in the platform keystore |
 
 The client is the only caller of the code. The server's [E2EE doc](../../RaindropServer/docs/e2ee.md) describes what it
-needs from the server, and the client's [crypto doc](../../RaindropClient/docs/crypto.md) the Dart side.
+needs from the server, and the client's [crypto doc](../../RaindropClient/docs/crypto.md) where it uses what.
 
 ## Modules
 
@@ -142,8 +137,6 @@ longer uses it.
 it holds as pending. Either the device discarded it after the server took it, or somebody forged it. Call
 `reset_group`, which keeps the cached messages, and rejoin; see
 [Groups & messages](groups-and-messages.md#commits-and-epochs).
-
-The bridge maps these onto `CryptoFailureKind`; see [Flutter bridge](flutter-bridge.md#errors).
 
 ## Extension points
 

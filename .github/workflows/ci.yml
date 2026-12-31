@@ -22,7 +22,7 @@ env:
 jobs:
   # Warnings are errors: Cargo.toml's [workspace.lints] denies them, so any warning fails this job, and
   # through release.yml stops the release. A release is only published when every platform here
-  # compiles. Android and iOS are compiled (with the same lints) by RaindropClient's CI, through cargokit.
+  # compiles. Android and iOS are compiled (with the same lints) by RaindropClient's CI, as parts of the app.
   build:
     name: Build (${{ matrix.name }})
     strategy:

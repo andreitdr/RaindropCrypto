@@ -99,18 +99,16 @@ costs is described under [Refused after decryption](#refused-after-decryption).
 `CredentialValidator` is a trait so that a plugin, or a stricter deployment, can add rules of its own, such as requiring
 every identity to be verified before a member may be added.
 
-**Today the default is fixed.** `Session::validator()` builds a `PinnedIdentityValidator` directly, and the bridge has
+**Today the default is fixed.** `Session::validator()` builds a `PinnedIdentityValidator` directly, and there is
 no way to supply another, so a custom rule means changing `session.rs`. To turn the trait into a real plugin seam, the
-validator has to become injectable: a `Session` constructor or setter taking a `Box<dyn CredentialValidator>`, then a
-bridge hook.
+validator has to become injectable: a `Session` constructor or setter taking a `Box<dyn CredentialValidator>`.
 
 ## Changed identity keys
 
 `IdentityChanged` is never resolved silently. It carries what the client needs to put the change in front of the user
 and to accept it: `IdentityChanged { user_id, pinned_key, presented_key }`.
 
-- `pinned_key` is the key this device trusted until now. It is empty if the device has no pin, which the bridge reports
-  as none.
+- `pinned_key` is the key this device trusted until now. It is empty if the device has no pin.
 - `presented_key` is the key the certificate in front of it carried.
 
 The client shows the safety number for each. On acceptance it passes exactly `presented_key` to
@@ -148,7 +146,7 @@ time that message is asked for again.
 
 `Session::accept_changed_identity(user_id, identity_key)` replaces the pin and moves every message held for that user
 *under that key* into the message cache. From then on `cached_messages` and `receive_message` return them. The call
-returns how many it released (the bridge drops the count). What the person's other devices offered under that key was
+returns how many it released. What the person's other devices offered under that key was
 passed over until then, so those devices are compared with from the start again
 ([Device sync](device-sync.md#changed-keys)).
 
@@ -173,7 +171,7 @@ plaintext is lost, which is why channel messages go through `receive_message`.
 
 A held message, or a group left because of a changed key, is a decision the user has not made yet, and the app can be
 closed before they make it. The core writes both down in the same SQLCipher store, and
-`Session::pending_identity_changes()` lists them (bridged as `CryptoSession.pending_identity_changes`):
+`Session::pending_identity_changes()` lists them:
 
 | Field | Meaning |
 |---|---|

@@ -1,6 +1,6 @@
 //! The real person segmenter: an ONNX model run by `tract`.
 //!
-//! Pure Rust on purpose. The one cargokit build has to produce this crate for
+//! Pure Rust on purpose. The app's build has to produce this crate for
 //! five targets with no toolchain of its own, and an inference runtime with a
 //! C++ core would need linking solved separately on each of them.
 //! [`crate::segmentation::Segmenter`] is the seam a faster, accelerated backend

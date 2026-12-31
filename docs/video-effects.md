@@ -6,14 +6,7 @@ else.
 
 ## Contents
 
-- [Where the effects run](#where-the-effects-run)
-  - [Why this is Rust, in this workspace](#why-this-is-rust-in-this-workspace)
-  - [What crosses the boundary](#what-crosses-the-boundary)
-- [The three surfaces](#the-three-surfaces)
-  - [Control, over flutter_rust_bridge](#control-over-flutter_rust_bridge)
-  - [Frames on Apple, as plain C](#frames-on-apple-as-plain-c)
-  - [Frames on Android, over JNI](#frames-on-android-over-jni)
-  - [When the processor panics](#when-the-processor-panics)
+- [How the client uses them](#how-the-client-uses-them)
 - [The frame pipeline](#the-frame-pipeline)
   - [The frame](#the-frame)
   - [Two clocks](#two-clocks)
@@ -31,125 +24,24 @@ else.
 - [Tests](#tests)
 - [Related](#related)
 
-## Where the effects run
+## How the client uses them
 
-The crate builds for all five of the client's targets. The app offers the effects on macOS, iOS and Android: on
-Windows and Linux it has nowhere in the capture chain to put a processor
-([its voice doc](../../RaindropClient/docs/voice.md#camera-effects)).
+The client's call engine owns every picture of the camera on its way into a call. It has one `Effects` per camera
+([`effects.rs`](../../RaindropClient/crates/raindrop_media/src/effects.rs)) and calls `process` for each picture, on the
+thread that carries them. The planes are rewritten where they lie, so there is no second track and no copy, and **the frame
+cryptor never notices**: the effects are separate from the end-to-end encryption, and could not weaken it even if they were
+wrong.
 
-### Why this is Rust, in this workspace
+- Changing the effect keeps the camera and the mask, so nothing is renegotiated in a call.
+- A picture that cannot be processed goes on untouched, and an effect that fails or panics is dropped. The person is told, and
+  the camera goes on without it.
 
-The Flutter media library has **no way to touch a camera frame from Dart**. Its method channel has `captureFrame`,
-`getSources` and the frame cryptor, and nothing that hands over pixels. The work has to happen in native code,
-reached from the capture pipeline.
+The crate builds for all of the client's systems. The app offers the effects on macOS, iOS and Android. On Windows and Linux
+WebRTC opens the camera itself, and the engine is built without them
+([the client's page on calls](../../RaindropClient/docs/voice.md#camera)).
 
-Written once in Rust, and carried by the build hook that already ships the encryption core, the effects need one
-segmentation implementation, one model and one set of tests where there would have been five. The native code per
-platform is a shim that hands over pointers.
-
-This does widen the scope of a repository whose name says crypto. The alternative was a fourth top-level project,
-which costs a second CI matrix and a second set of docs for a tidier name, and a second builder package would have
-been needed either way.
-
-### What crosses the boundary
-
-**Frames never reach Dart.** The client holds a handle to an `Effects` and the address of a C function. The
-platform's capture pipeline calls that function for every frame, with the handle as its context, and the planes are
-rewritten where they lie. That gives three things:
-
-- There is no second track and no copy of the picture, so **the frame cryptor never notices**. The effects are
-  separate from the end-to-end encryption and could not weaken it even if they were wrong.
-- There is no BGRA-to-I420 round trip, the dominant cost in the other obvious design (about 8 ms per frame per core
-  at 1080p).
-- The published track keeps its identity, so nothing is renegotiated when an effect is switched on or off in a call.
-
-## The three surfaces
-
-The effects are reached through `raindrop_crypto_ffi`, the library the encryption core already ships (its
-`Cargo.toml` depends on `raindrop_video`). A second library would have meant a second build hook, a second codegen
-and a second `.so` to keep in step, for two crates that have to be in the app together anyway.
-
-### Control, over flutter_rust_bridge
-
-`src/api/video.rs` is what Dart calls:
-
-| Function | Does |
-|---|---|
-| `video_effects_capabilities()` | Says whether a model is bundled, and which backend. The UI reads this and does not guess from the platform |
-| `video_effects_process_address()` | Returns the address of the per-frame C function, as an integer |
-| `video_effects_create(config)` | Opens effects and returns a handle. **Fails with `Unsupported` when no model is bundled** |
-| `video_effects_update(handle, config)` | Changes the effect under a running camera |
-| `video_effects_set_background_file(handle, path)` | Decodes a picture in Rust, so a 4K photograph is not 24 MB of Dart list |
-| `video_effects_stats(handle)` | Frames, masks, whether the ladder has stepped down (`degraded`) and how often (`degradations`) |
-| `video_effects_destroy(handle)` | Releases the effects and the segmentation thread |
-
-`VideoEffectsConfig` holds `kind` (0 none, 1 blur, 2 replace), `blur_strength` and `mask_hz`. Failures are a flat
-`VideoFailure` whose `kind` is `Unsupported`, `BadImage`, `BadHandle` or `Other`.
-
-The handle is a plain `u64`, not a flutter_rust_bridge opaque object, because it travels through a Dart `int` into
-platform code that knows nothing about Rust. It indexes a `static Mutex<HashMap<u64, Effects>>`. The per-frame path
-takes that lock with **`try_lock`, never `lock`**, so the capture thread cannot block behind a configuration change.
-One frame left alone is invisible; a stalled camera is not.
-
-### Frames on Apple, as plain C
-
-`src/c_api.rs` has one `#[unsafe(no_mangle)]` function, `raindrop_video_process_i420`, of this type:
-
-```rust
-pub type ProcessI420 = unsafe extern "C" fn(
-    context: i64, y: *mut u8, y_stride: i32, u: *mut u8, u_stride: i32,
-    v: *mut u8, v_stride: i32, width: i32, height: i32) -> i32;
-```
-
-`0` means the frame was processed. Every negative value means it was left *exactly* as it arrived:
-
-| Code | Meaning |
-|---|---|
-| `-1` | A width, height or stride that is not positive |
-| `-2` | A frame `I420FrameMut::new` would not accept |
-| `-3` | Not processed: the effects were busy, the handle is gone, or processing failed (no background chosen, or a [panic inside the effects](#when-the-processor-panics)) |
-| `-4` | Android only: a plane that cannot be what it claims |
-| `-5` | A panic anywhere else in the call |
-
-**The caller does not have to handle a negative return as an error.** Passing the frame on untouched is always the
-right fallback.
-
-Apple's native side reaches the function by address, so it holds no Raindrop symbol and links against nothing in this
-workspace. It would work as well with any other processor.
-
-### Frames on Android, over JNI
-
-`src/jni_api.rs` does the same for Android, which cannot call an address. Frames arrive in Java, their planes are
-`ByteBuffer`s, and only JNI can turn one into a pointer. The symbol is exported from this library and bound by name:
-
-```
-com.raindrop.video.NativeFrameProcessor.processI420
-```
-
-**That Java class name is a contract this workspace owns.** It is in a package of its own, not the client plugin's,
-so nothing here encodes the client's internals. The client declares the class in that package and calls
-`System.loadLibrary("raindrop_crypto_ffi")`. Changing the name or the signature on one side breaks the binding at the
-first frame, so change both together.
-
-Each plane is passed as its buffer **plus an offset**. A cropped or scaled I420 buffer is a view whose `position()` is
-not zero, while `GetDirectBufferAddress` answers for the whole region. Nothing from the JVM is trusted: a buffer that
-is not direct, or is too small for the dimensions claimed, is reported as `-4` and the frame goes through untouched.
-
-The `jni` dependency exists for this one function, which is why it is under
-`[target.'cfg(target_os = "android")'.dependencies]`.
-
-### When the processor panics
-
-A panic must not unwind out of an `extern "C"` function, which would abort the app. It is caught in two places:
-
-- Around the effects themselves (`process_in` in `api/video.rs`). The effects that panicked are dropped, since their
-  state cannot be trusted after an unwind, and their segmentation thread stops with them. That frame returns `-3`, and
-  so does every later one, because the handle is gone.
-- Around the whole call (`catch_unwind` in `c_api::guarded`, and `with_env` for JNI). Anything that gets that far
-  returns `-5` and costs one frame, not the process.
-
-If a panic does poison the lock on the handle map, the next caller recovers the lock and clears the flag. Otherwise
-every later call would fail and the effects would silently stop.
+This does widen the scope of a repository whose name says crypto. The alternative was a fourth top-level project, which costs a
+second CI matrix and a second set of docs for a tidier name.
 
 ## The frame pipeline
 
@@ -296,7 +188,7 @@ hides.
 `segmentation::Segmenter` is the seam between finding the person and everything else, for two reasons:
 
 - The pixel work is most of the code and all of the per-frame cost, and none of it should know what produced the mask.
-- The runtime is the part most likely to be swapped. A pure-Rust engine is what makes one build hook work on all five
+- The runtime is the part most likely to be swapped. A pure-Rust engine is what makes one build work on all five
   targets, while a platform-native or accelerated backend may later beat it on some of them. Measuring that is only
   possible if both sit behind the same call.
 
@@ -307,7 +199,7 @@ a frame.
 ### The two segmenters
 
 **`onnx::OnnxSegmenter`** is the real one: an ONNX model run by `tract`. `tract` was chosen because it is pure Rust.
-The one build hook has to produce this crate for five targets with no toolchain of its own, and a runtime with a C++
+The app's build has to produce this crate for five targets with no toolchain of its own, and a runtime with a C++
 core (ONNX Runtime, TensorFlow Lite) would need linking solved separately on each.
 
 The model's shape is **fixed as a named constant**, `INPUT_SIZE`. The input is checked against it at load, so a model
@@ -340,14 +232,11 @@ The model is committed, but a checkout without the file still has to build:
 - `build.rs` sets `cfg(bundled_model)` only when it sees the file. `OnnxSegmenter::bundled` does not exist otherwise,
   so nothing tries to `include_bytes!` something missing.
 - `onnx::best()` then returns `CentreOvalSegmenter`, so the crate can still composite and every pixel test still runs.
-- **The bridge refuses.** `video_effects_create` returns `Unsupported` when `onnx::model_bundled()` is false, and
-  `video_effects_capabilities()` reports `available: false`. The client then offers no effect at all, where the
-  fallback would show an oval in place of a person. The fallback is for this crate's tests, not for shipping, which is
-  why the UI asks the native side and does not branch on the platform.
+- `onnx::model_bundled()` says whether there is one. The fallback would show an oval in place of a person: it is for this
+  crate's tests, and not for shipping.
 - `Effects::backend()` says which one is in use, and `the_build_says_which_segmenter_it_has` asserts that it names one
   of the two.
-- The four `#[cfg(bundled_model)]` tests are left out, much as the client's E2EE integration tests run only when
-  `RAINDROP_TEST_SERVER` names a server.
+- The four `#[cfg(bundled_model)]` tests are left out.
 
 Those four tests answered the question the model card could not: whether the shapes this crate pins are the shapes the
 real file has. They are.
@@ -355,8 +244,7 @@ real file has. They are.
 ## Tests
 
 `cargo test -p raindrop_video` runs 29 tests in `tests/effects.rs`, four of them only with the segmentation model
-present, plus two unit tests in `blur.rs`. The bridge has five of its own, in `c_api.rs` and `api/video.rs`, for the
-return codes, a panicking effect and a poisoned handle map.
+present, plus two unit tests in `blur.rs`.
 
 The tests in `effects.rs` cover:
 
@@ -384,5 +272,4 @@ Two test doubles carry most of it:
 ## Related
 
 - [Architecture overview](architecture-overview.md)
-- [Flutter bridge](flutter-bridge.md): how the client reaches this workspace
 - The client's [voice doc](../../RaindropClient/docs/voice.md): the call this is for, and the camera's place in it

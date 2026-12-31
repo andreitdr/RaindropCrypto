@@ -27,7 +27,7 @@ them changes.
 ## How the formats travel
 
 There is no second implementation to check compatibility against. A change here has to be made in this crate, in
-the C# that parses or validates the format and in any Dart that assumes its shape, all in the same change.
+the C# that parses or validates the format and in whatever of the client assumes its shape, all in the same change.
 
 Client and server talk gRPC, in messages defined by [RaindropProto](../../RaindropProto/README.md). A format below
 that goes to the server rides inside those messages as an opaque protobuf `bytes` field, exactly as this crate
@@ -169,8 +169,8 @@ authority_key: 32 | lookup_id: 32 | next_key: 32 | sealed_len: u16 | sealed | si
 ```
 
 **If the authority, the replacement or the rotation changes:** update `authority.rs`,
-`RaindropServer/E2ee/IdentityReplacement.cs`, the fixtures, and the client's `recovery_authority.dart` and
-`identity_replacer.dart`. Use a new context string; do not edit the old one.
+`RaindropServer/E2ee/IdentityReplacement.cs`, the fixtures, and the client's `servers/device.rs` and
+`servers/replacer.rs`. Use a new context string; do not edit the old one.
 
 ### Message attestation
 
@@ -229,7 +229,7 @@ The associated data is the bytes before the nonce and the owner's user id. The k
 `MessagePayload.profile_key` (field 9) inside their encrypted messages. What the blob holds is the client's
 `ProfileContent`, from RaindropProto's `payload.proto`. More in [Root identity](root-identity.md#profiles).
 
-**If this changes:** use a new version byte, and update the client's `identity_crypto.dart`. If the blob can grow
+**If this changes:** use a new version byte, and update the client's `members/profiles.rs`. If the blob can grow
 past 64 KiB, raise the limit in the server's member profile service too.
 
 ### Attachment

@@ -27,8 +27,8 @@ use zeroize::Zeroizing;
 use crate::error::{CryptoError, Result};
 use crate::search;
 
-/// The 32-byte key a store is encrypted with. The client keeps it in the platform keystore
-/// (`flutter_secure_storage`), never beside the file.
+/// The 32-byte key a store is encrypted with. The client keeps it in the platform keystore,
+/// never beside the file.
 pub type StoreKey = Zeroizing<[u8; 32]>;
 
 /// Opens (creating if needed) the SQLCipher database at `path` and proves `key` unlocks it.

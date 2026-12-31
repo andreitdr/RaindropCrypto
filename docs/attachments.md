@@ -1,8 +1,7 @@
 # Attachments
 
 How a file shared in a channel is encrypted: its key, the `raindrop/attachment/v1` format, and the functions that seal
-and open it. Code: `crates/raindrop_crypto/src/attachment.rs`, with the bridge in
-`crates/raindrop_crypto_ffi/src/api/attachment.rs`.
+and open it. Code: `crates/raindrop_crypto/src/attachment.rs`.
 
 ## Contents
 
@@ -60,15 +59,15 @@ limit on a file it cannot read, and refuses an upload whose declared length is i
 
 ## API
 
-| Rust (`attachment::`) | Bridge | What it does |
-|---|---|---|
-| `encrypt_file(input, output)` | `encrypt_attachment_file` | Streams a file into a fresh ciphertext and returns `SealedFile { key, ciphertext_sha256, ciphertext_length }` |
-| `decrypt_file(input, output, key, expected_sha256)` | `decrypt_attachment_file` | Streams it back, refusing a ciphertext whose hash differs from the one the message named |
-| `encrypt_bytes` / `decrypt_bytes` | `encrypt_attachment_bytes` / `decrypt_attachment_bytes` | The same for bytes in memory (thumbnails) |
-| `ciphertext_length` | `attachment_ciphertext_length` (`sync`) | What an upload of this file will declare |
-| `encrypt` / `decrypt` | none | The streaming core over any `Read`/`Write` |
+| In `attachment::` | What it does |
+|---|---|
+| `encrypt_file(input, output)` | Streams a file into a fresh ciphertext and returns `SealedFile { key, ciphertext_sha256, ciphertext_length }` |
+| `decrypt_file(input, output, key, expected_sha256)` | Streams it back, refusing a ciphertext whose hash differs from the one the message named |
+| `encrypt_bytes` / `decrypt_bytes` | The same for bytes in memory (thumbnails) |
+| `ciphertext_length` | What an upload of this file will declare |
+| `encrypt` / `decrypt` | The streaming core over any `Read`/`Write` |
 
-`expected_sha256` is optional in Rust. The bridge always requires it.
+`expected_sha256` is optional. The client always gives it.
 
 ### Whole files only
 
@@ -77,15 +76,13 @@ decryption, every segment and the hash have verified. A failed or refused file l
 file is never mistaken for a whole one. The streaming `decrypt` cannot do this for its caller, who must throw away what
 was written before a failure.
 
-For a file only paths cross the bridge, so a large video never becomes a Dart `Uint8List`.
-
 ### Failures
 
 | Error | When |
 |---|---|
 | `Verification` | A wrong key, a tampered, reordered or truncated ciphertext, or a hash that does not match |
 | `Malformed` | A wrong version byte, fewer bytes than the 20-byte header, or a key that is not 32 bytes |
-| `Io` (bridged as `Other`) | The file system |
+| `Io` | The file system |
 
 ## Tests
 

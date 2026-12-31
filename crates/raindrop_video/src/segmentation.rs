@@ -4,8 +4,8 @@
 //! crate — the blur, the composite, the mask handling — is most of the code and
 //! all of the per-frame cost, and none of it should have to know what produced
 //! the mask. The second is that the runtime is the part of this crate most
-//! likely to be swapped: a pure-Rust inference engine is what makes the one
-//! cargokit build work on all five targets, and a platform-native or
+//! likely to be swapped: a pure-Rust inference engine is what makes one
+//! build work on all five targets, and a platform-native or
 //! accelerated backend may later beat it on some of them. Measuring that is
 //! only possible if both can be put behind the same call.
 //!
